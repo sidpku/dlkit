@@ -1,0 +1,11 @@
+# Track Python source only by default.
+*
+!*/
+!*.py
+!.gitignore
+__pycache__/
+.venv/
+venv/
+data/
+runs/
+outputs/
