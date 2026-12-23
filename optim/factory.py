@@ -68,7 +68,7 @@ def build_optimizer(model: nn.Module, cfg: OptimConfig) -> Optimizer:
 def build_scheduler(
     optimizer: Optimizer,
     cfg: OptimConfig,
-    total_steps: int,
+    total_steps: Optional[int],
 ) -> Tuple[Optional[_LRScheduler], str]:
     """创建学习率调度器，返回 (scheduler, interval)，interval 为 'step' 或 'epoch'。"""
     scfg = cfg.scheduler
@@ -79,7 +79,12 @@ def build_scheduler(
     if name == "step":
         return StepLR(optimizer, step_size=scfg.step_size, gamma=scfg.gamma), "epoch"
 
-    total = max(int(total_steps), 1)
+    if total_steps is None or total_steps < 1:
+        raise ValueError(
+            f"{name} 需要正的总更新步数，请检查 data.train_samples、batch_size 和 drop_last，"
+            "或提供可计算长度的 train_loader"
+        )
+    total = total_steps
     warmup = int(total * scfg.warmup_ratio) if name == "linear_warmup_cosine" else 0
     min_ratio = float(scfg.min_lr_ratio)
 

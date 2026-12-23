@@ -107,7 +107,7 @@ def weighted_average_precision(
     y_score: np.ndarray,
     sample_weight: Optional[np.ndarray] = None,
 ) -> float:
-    """计算加权 Average Precision（与 sklearn.metrics.average_precision_score 一致）。"""
+    """计算加权 Average Precision，无有效正样本时返回 NaN。"""
     yt, ys, w = _prepare_binary_inputs(y_true, y_score, sample_weight)
     if yt.size == 0:
         return float("nan")
@@ -125,7 +125,8 @@ def weighted_average_precision(
     if total_pos <= 0.0:
         return float("nan")
 
-    precision = tps / np.maximum(tps + fps, 1e-12)
+    # 零权重已过滤，每个阈值至少含一个正权重样本，无需改变分母。
+    precision = tps / (tps + fps)
     recall = tps / total_pos
     recall_prev = np.r_[0.0, recall[:-1]]
     return float(np.sum((recall - recall_prev) * precision))

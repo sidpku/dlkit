@@ -67,15 +67,19 @@ class ExperimentRun:
         run_id: Optional[str] = None,
     ) -> None:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.run_id = run_id or f"{ts}_seed{seed}"
-        self.root = Path(output_dir) / experiment_name / self.run_id
-        if self.root.exists() and run_id is None:
-            # 同一秒内多次启动时追加序号避免覆盖
-            suffix = 1
-            while (Path(output_dir) / experiment_name / f"{self.run_id}_{suffix}").exists():
+        base_id = run_id or f"{ts}_seed{seed}"
+        parent = Path(output_dir) / experiment_name
+        (parent / base_id).parent.mkdir(parents=True, exist_ok=True)
+        suffix = 0
+        while True:
+            self.run_id = f"{base_id}_{suffix}" if suffix else base_id
+            self.root = parent / self.run_id
+            try:
+                # 直接创建目录，避免并发启动的实验同时选中同名目录。
+                self.root.mkdir()
+                break
+            except FileExistsError:
                 suffix += 1
-            self.run_id = f"{self.run_id}_{suffix}"
-            self.root = Path(output_dir) / experiment_name / self.run_id
 
         self.checkpoints_dir = self.root / "checkpoints"
         self.tb_dir = self.root / "tb"
@@ -85,13 +89,14 @@ class ExperimentRun:
         self.config_path = self.root / "resolved_config.yaml"
         self.env_path = self.root / "env_info.json"
 
-        self.root.mkdir(parents=True, exist_ok=True)
         self.checkpoints_dir.mkdir(parents=True, exist_ok=True)
         self.tb_dir.mkdir(parents=True, exist_ok=True)
 
     def save_config(self, config_dict: Dict[str, Any]) -> None:
+        resolved = dict(config_dict)
+        resolved["experiment"] = {**config_dict.get("experiment", {}), "run_id": self.run_id}
         with self.config_path.open("w", encoding="utf-8") as f:
-            yaml.safe_dump(config_dict, f, sort_keys=False, allow_unicode=True)
+            yaml.safe_dump(resolved, f, sort_keys=False, allow_unicode=True)
 
     def save_env_info(self, device: torch.device) -> None:
         with self.env_path.open("w", encoding="utf-8") as f:

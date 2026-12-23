@@ -83,7 +83,7 @@ class BaseModule(nn.Module, HyperParameters):
     def configure_optimizers(
         self,
         optim_cfg: OptimConfig,
-        total_steps: int,
+        total_steps: Optional[int],
     ) -> Tuple[Optimizer, Optional[_LRScheduler], str]:
         optimizer = build_optimizer(self, optim_cfg)
         scheduler, interval = build_scheduler(optimizer, optim_cfg, total_steps=total_steps)

@@ -83,11 +83,9 @@ class ModelCheckpoint(Callback):
                     else ""
                 )
             )
-        if self.save_last:
-            self._save_atomic(trainer.build_checkpoint(metrics=metrics), self.last_path)
 
     def on_train_epoch_end(self, trainer: Any, model: Any, epoch: int, metrics: Dict[str, float]) -> None:
-        if self.save_last:
+        if self.save_last and trainer.epoch_complete:
             self._save_atomic(trainer.build_checkpoint(metrics=metrics), self.last_path)
 
     def state_dict(self) -> Dict[str, Any]:
