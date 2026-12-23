@@ -22,12 +22,17 @@ class DataConfig:
     num_workers: int = 0
     pin_memory: bool = False
     params: Dict[str, Any] = field(default_factory=dict)
+    train_samples: Optional[int] = None  # 每轮实际参与组批的样本数，分片和 drop_last 之前
 
     def __post_init__(self) -> None:
         if self.batch_size < 1:
             raise ValueError("data.batch_size 必须 >= 1")
         if self.num_workers < 0:
             raise ValueError("data.num_workers 不能为负数")
+        if self.train_samples is not None and (
+            type(self.train_samples) is not int or self.train_samples < 1
+        ):
+            raise ValueError("data.train_samples 必须为正整数或 None")
 
 
 @dataclass
@@ -48,8 +53,14 @@ class SchedulerConfig:
         valid = ("none", "cosine", "linear_warmup_cosine", "step")
         if self.name not in valid:
             raise ValueError(f"optim.scheduler.name 必须为 {valid} 之一，当前: {self.name}")
-        if not 0.0 <= self.warmup_ratio < 1.0:
+        if type(self.warmup_ratio) not in (int, float) or not 0.0 <= self.warmup_ratio < 1.0:
             raise ValueError("optim.scheduler.warmup_ratio 必须在 [0, 1) 范围内")
+        if type(self.min_lr_ratio) not in (int, float) or not 0.0 <= self.min_lr_ratio <= 1.0:
+            raise ValueError("optim.scheduler.min_lr_ratio 必须在 [0, 1] 范围内")
+        if type(self.step_size) is not int or self.step_size <= 0:
+            raise ValueError("optim.scheduler.step_size 必须为正整数")
+        if type(self.gamma) not in (int, float) or not 0 <= self.gamma < float("inf"):
+            raise ValueError("optim.scheduler.gamma 必须为非负有限数值")
 
 
 @dataclass
@@ -104,6 +115,10 @@ class TrainerConfig:
             raise ValueError("trainer.precision 必须为 fp32 / fp16 / bf16")
         if self.log_every_n_steps < 1:
             raise ValueError("trainer.log_every_n_steps 必须 >= 1")
+        for field_name in ("val_interval_epochs", "val_interval_steps", "val_interval_samples"):
+            interval = getattr(self, field_name)
+            if interval is not None and (type(interval) is not int or interval <= 0):
+                raise ValueError(f"trainer.{field_name} 必须为正整数或 None")
 
 
 @dataclass
@@ -174,8 +189,13 @@ class FrameworkConfig:
             raise ValueError(f"YAML 配置中存在未识别的顶层字段: {sorted(unknown)}")
 
         optim_raw = dict(raw.get("optim") or {})
-        sched_raw = optim_raw.pop("scheduler", None)
-        scheduler = SchedulerConfig(**(sched_raw or {})) if isinstance(sched_raw, dict) else SchedulerConfig()
+        sched_raw = optim_raw.pop("scheduler", {})
+        if not isinstance(sched_raw, dict):
+            raise ValueError("optim.scheduler 必须是映射，例如 {name: cosine}，禁用请用 {name: none}")
+        try:
+            scheduler = SchedulerConfig(**sched_raw)
+        except TypeError as exc:
+            raise ValueError(f"optim.scheduler 配置字段错误: {exc}") from exc
         optim = OptimConfig(**optim_raw, scheduler=scheduler)
 
         return cls(

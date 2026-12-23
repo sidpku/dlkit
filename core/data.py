@@ -12,6 +12,8 @@ from dlkit.core.hparams import HyperParameters
 class BaseDataModule(HyperParameters):
     """统一管理训练、验证、测试 DataLoader 的抽象基类。"""
 
+    train_samples: Optional[int] = None  # 无长度的流式数据可在 setup 中从元数据读取
+
     def setup(self, stage: Optional[str] = None) -> None:
         """可选的数据初始化钩子（stage 可为 'fit' / 'validate' / 'test' / None）。"""
 

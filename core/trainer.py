@@ -135,7 +135,13 @@ class Trainer:
         self.scaler: Any = None
         self.current_epoch: int = 0
         self.global_step: int = 0
+        self.steps_per_epoch: Optional[int] = None
+        self.total_steps: Optional[int] = None
+        self.epoch_complete = False
         self.samples_seen: int = 0
+        self.skipped_steps: int = 0
+        self._samples_since_val = 0
+        self._steps_since_val = 0
         self.should_stop: bool = False
         self.last_val_metrics: Dict[str, float] = {}
 
@@ -177,6 +183,8 @@ class Trainer:
 
     def build_checkpoint(self, metrics: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
         assert self.model is not None and self.optimizer is not None
+        run_config = self.config.to_dict()
+        run_config["experiment"]["run_id"] = self.run.run_id
         cb_states = {
             f"{idx}:{cb.__class__.__name__}": cb.state_dict()
             for idx, cb in enumerate(self.callbacks)
@@ -184,8 +192,12 @@ class Trainer:
         }
         return {
             "epoch": self.current_epoch,
+            "epoch_complete": self.epoch_complete,
             "global_step": self.global_step,
             "samples_seen": self.samples_seen,
+            "skipped_steps": self.skipped_steps,
+            "samples_since_val": self._samples_since_val,
+            "steps_since_val": self._steps_since_val,
             "model_state_dict": _to_cpu_tree(self.model.state_dict()),
             "optimizer_state_dict": _to_cpu_tree(self.optimizer.state_dict()),
             "scheduler_state_dict": self.scheduler.state_dict() if self.scheduler is not None else None,
@@ -193,7 +205,7 @@ class Trainer:
             "callback_states": cb_states,
             "rng_state": get_rng_state(),
             "metrics": dict(metrics or {}),
-            "config": self.config.to_dict(),
+            "config": run_config,
         }
 
     def load_checkpoint(self, checkpoint_path: str, weights_only: bool = False) -> int:
@@ -203,6 +215,8 @@ class Trainer:
         except TypeError:
             ckpt = torch.load(checkpoint_path, map_location="cpu")
         assert self.model is not None
+        if not weights_only and ckpt.get("epoch_complete") is not True:
+            raise ValueError("续训需要完整 Epoch 结束时保存的 last.pt，当前断点仅可加载权重")
         self.model.load_state_dict(ckpt["model_state_dict"])
         self.model.to(self.device)
         if weights_only:
@@ -218,6 +232,9 @@ class Trainer:
         self.current_epoch = int(ckpt.get("epoch", 0))
         self.global_step = int(ckpt.get("global_step", 0))
         self.samples_seen = int(ckpt.get("samples_seen", 0))
+        self.skipped_steps = ckpt.get("skipped_steps", 0)
+        self._samples_since_val = ckpt.get("samples_since_val", 0)
+        self._steps_since_val = ckpt.get("steps_since_val", 0)
         cb_states = ckpt.get("callback_states") or {}
         for idx, cb in enumerate(self.callbacks):
             key = f"{idx}:{cb.__class__.__name__}"
@@ -231,9 +248,17 @@ class Trainer:
         )
         return self.current_epoch + 1
 
-    def _optimizer_step(self, window_weight_sum: float) -> float:
-        """按窗口内真实有效权重总和归一化梯度，执行 unscale、裁剪与参数更新。"""
+    def _optimizer_step(self, window_weight_sum: float) -> Optional[float]:
+        """返回裁剪前的梯度范数。零权重窗口和 AMP 溢出不更新，返回 None。"""
         assert self.model is not None and self.optimizer is not None
+        location = f"epoch={self.current_epoch}, global_step={self.global_step}, samples_seen={self.samples_seen}"
+        if window_weight_sum == 0:
+            self.optimizer.zero_grad(set_to_none=True)
+            self.log_message(f"[Skip] 窗口权重和为零，跳过更新 ({location})")
+            return None
+        if not math.isfinite(window_weight_sum) or window_weight_sum < 0:
+            self.optimizer.zero_grad(set_to_none=True)
+            raise FloatingPointError(f"无效的窗口权重和 ({location}): {window_weight_sum}")
         use_scaler = self.scaler is not None and self.scaler.is_enabled()
         if use_scaler:
             self.scaler.unscale_(self.optimizer)
@@ -256,9 +281,23 @@ class Trainer:
                     sq += float(param.grad.detach().float().norm(2).item() ** 2)
             grad_norm = math.sqrt(sq)
 
+        if not math.isfinite(grad_norm):
+            self.optimizer.zero_grad(set_to_none=True)
+            if use_scaler:
+                # unscale_ 已记录溢出。若归一化或范数计算才发生溢出，不能依赖 step 自动拦截。
+                self.scaler.update()
+                self.log_message(f"[AMP] 非有限梯度范数，跳过更新 ({location}): {grad_norm}")
+                return None
+            raise FloatingPointError(f"检测到非有限梯度范数 ({location}): {grad_norm}")
+
         if use_scaler:
+            scale_before = self.scaler.get_scale()
             self.scaler.step(self.optimizer)
             self.scaler.update()
+            if self.scaler.get_scale() < scale_before:
+                self.optimizer.zero_grad(set_to_none=True)
+                self.log_message(f"[AMP] 梯度溢出，跳过更新 ({location})")
+                return None
         else:
             self.optimizer.step()
 
@@ -267,13 +306,35 @@ class Trainer:
             self.scheduler.step()
         return grad_norm
 
-    def _estimate_total_steps(self, train_loader: DataLoader) -> int:
+    def _estimate_steps_per_epoch(
+        self, train_loader: DataLoader, datamodule: BaseDataModule
+    ) -> Optional[int]:
+        """优先使用加载器长度。无长度流按均匀分片估算，每个 worker 独立组批。"""
         try:
             batches_per_epoch = len(train_loader)
         except TypeError:
-            return self.config.trainer.max_epochs * 100
-        steps_per_epoch = math.ceil(batches_per_epoch / self.config.trainer.grad_accum_steps)
-        return max(1, steps_per_epoch * self.config.trainer.max_epochs)
+            samples = getattr(datamodule, "train_samples", None)
+            if samples is None:
+                samples = self.config.data.train_samples
+            if samples is None:
+                return None
+            if type(samples) is not int or samples < 1:
+                raise ValueError("train_samples 必须为正整数")
+            size = train_loader.batch_size
+            if size is None:
+                raise ValueError("无法根据 train_samples 推算自定义组批步数，请提供 train_loader 长度")
+            workers = max(1, train_loader.num_workers)
+            base, extra = divmod(samples, workers)
+            padding = 0 if train_loader.drop_last else size - 1
+            batches_per_epoch = sum(
+                (base + int(i < extra) + padding) // size for i in range(workers)
+            )
+            self.log_message(
+                f"[Plan] train_samples={samples} batch_size={size} workers={workers} "
+                f"drop_last={train_loader.drop_last} 按均匀分片估算"
+            )
+        accum = self.config.trainer.grad_accum_steps
+        return (batches_per_epoch + accum - 1) // accum
 
     def fit(self, model: BaseModule, datamodule: BaseDataModule) -> Dict[str, float]:
         """执行完整训练流程；返回最近一次验证指标字典。"""
@@ -282,9 +343,14 @@ class Trainer:
         val_loader = datamodule.val_dataloader()
 
         self.model = model.to(self.device)
-        total_steps = self._estimate_total_steps(train_loader)
+        self.steps_per_epoch = self._estimate_steps_per_epoch(train_loader, datamodule)
+        self.total_steps = (
+            self.steps_per_epoch * self.config.trainer.max_epochs
+            if self.steps_per_epoch is not None else None
+        )
+        self.log_message(f"[Plan] steps_per_epoch={self.steps_per_epoch} total_steps={self.total_steps}")
         self.optimizer, self.scheduler, self.scheduler_interval = self.model.configure_optimizers(
-            self.config.optim, total_steps=total_steps
+            self.config.optim, total_steps=self.total_steps
         )
         use_fp16_scaler = self._amp_enabled and self._amp_dtype == torch.float16
         self.scaler = self._make_grad_scaler(enabled=use_fp16_scaler)
@@ -302,13 +368,21 @@ class Trainer:
 
         tcfg = self.config.trainer
         pin_non_blocking = bool(self.config.data.pin_memory and self.device.type == "cuda")
-        samples_since_val = 0
-        steps_since_val = 0
+
+        def interval_due() -> bool:
+            return (
+                tcfg.val_interval_samples is not None
+                and self._samples_since_val >= tcfg.val_interval_samples
+            ) or (
+                tcfg.val_interval_steps is not None
+                and self._steps_since_val >= tcfg.val_interval_steps
+            )
 
         for epoch in range(start_epoch, tcfg.max_epochs):
             if self.should_stop:
                 break
             self.current_epoch = epoch
+            self.epoch_complete = False
             self._dispatch("on_train_epoch_start", self, self.model, epoch)
             reset_peak_memory(self.device)
             epoch_start = time.perf_counter()
@@ -322,7 +396,9 @@ class Trainer:
             epoch_weight_sum = 0.0
             epoch_loss_weighted = 0.0
             epoch_samples = 0
+            epoch_start_step = self.global_step
             validated_at_epoch_end = False
+            epoch_exhausted = False
 
             for batch in train_loader:
                 if not isinstance(batch, Batch):
@@ -357,14 +433,20 @@ class Trainer:
                 epoch_loss_weighted += l_val * w_val
                 epoch_samples += bs
                 self.samples_seen += bs
-                samples_since_val += bs
+                self._samples_since_val += bs
                 validated_at_epoch_end = False
 
                 if accum_count >= tcfg.grad_accum_steps:
                     grad_norm = self._optimizer_step(window_weight_sum)
-                    self.global_step += 1
-                    steps_since_val += 1
                     step_loss = window_loss_weighted / max(window_weight_sum, 1e-12)
+                    accum_count = 0
+                    window_weight_sum = 0.0
+                    window_loss_weighted = 0.0
+                    if grad_norm is None:
+                        self.skipped_steps += 1
+                        continue
+                    self.global_step += 1
+                    self._steps_since_val += 1
 
                     if self.global_step % tcfg.log_every_n_steps == 0:
                         lr = float(self.optimizer.param_groups[0]["lr"])
@@ -379,35 +461,32 @@ class Trainer:
                             },
                         )
 
-                    accum_count = 0
-                    window_weight_sum = 0.0
-                    window_loss_weighted = 0.0
-
                     # 按样本数或步数触发中途验证
-                    need_mid_val = (
-                        val_loader is not None
-                        and (
-                            (tcfg.val_interval_samples is not None and samples_since_val >= tcfg.val_interval_samples)
-                            or (tcfg.val_interval_steps is not None and steps_since_val >= tcfg.val_interval_steps)
-                        )
-                    )
-                    if need_mid_val:
+                    if val_loader is not None and interval_due():
                         self.last_val_metrics = self._run_eval(val_loader, prefix="val")
                         self._dispatch("on_validation_end", self, self.model, self.last_val_metrics)
-                        samples_since_val = 0
-                        steps_since_val = 0
+                        self._samples_since_val = 0
+                        self._steps_since_val = 0
                         validated_at_epoch_end = True
                         self.model.train()
                         if self.should_stop:
                             break
+            else:
+                # 只有迭代器自然耗尽才能进入完整轮次的保存流程。
+                epoch_exhausted = True
 
             # 处理 epoch 末尾不足 grad_accum_steps 的尾批
+            tail_validation_due = False
             if accum_count > 0 and not self.should_stop:
                 grad_norm = self._optimizer_step(window_weight_sum)
-                self.global_step += 1
-                steps_since_val += 1
-                step_loss = window_loss_weighted / max(window_weight_sum, 1e-12)
-                if self.global_step % tcfg.log_every_n_steps == 0:
+                if grad_norm is None:
+                    self.skipped_steps += 1
+                else:
+                    self.global_step += 1
+                    self._steps_since_val += 1
+                    tail_validation_due = interval_due()
+                if grad_norm is not None and self.global_step % tcfg.log_every_n_steps == 0:
+                    step_loss = window_loss_weighted / max(window_weight_sum, 1e-12)
                     lr = float(self.optimizer.param_groups[0]["lr"])
                     self._dispatch(
                         "on_train_step_end",
@@ -420,7 +499,8 @@ class Trainer:
                         },
                     )
 
-            if self.scheduler is not None and self.scheduler_interval == "epoch":
+            if (self.scheduler is not None and self.scheduler_interval == "epoch"
+                    and self.global_step > epoch_start_step):
                 self.scheduler.step()
 
             elapsed = max(time.perf_counter() - epoch_start, 1e-6)
@@ -433,19 +513,23 @@ class Trainer:
             if peak_mem is not None:
                 epoch_metrics["train/peak_mem_mb"] = peak_mem
 
-            # 按 epoch 频率触发验证
+            # 尾批和轮末同时达到验证条件时只验证一次。
+            epoch_validation_due = (
+                tcfg.val_interval_epochs is not None
+                and (epoch + 1) % tcfg.val_interval_epochs == 0
+            )
             if (
                 val_loader is not None
                 and not self.should_stop
                 and not validated_at_epoch_end
-                and tcfg.val_interval_epochs is not None
-                and (epoch + 1) % tcfg.val_interval_epochs == 0
+                and (tail_validation_due or epoch_validation_due)
             ):
                 self.last_val_metrics = self._run_eval(val_loader, prefix="val")
                 self._dispatch("on_validation_end", self, self.model, self.last_val_metrics)
-                samples_since_val = 0
-                steps_since_val = 0
+                self._samples_since_val = 0
+                self._steps_since_val = 0
 
+            self.epoch_complete = epoch_exhausted
             self._dispatch("on_train_epoch_end", self, self.model, epoch, epoch_metrics)
 
         self._dispatch("on_fit_end", self, self.model)
