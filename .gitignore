@@ -3,6 +3,8 @@
 !*/
 !*.py
 !.gitignore
+!/demo/README.md
+!/demo/sequence_binary/configs/base.yaml
 __pycache__/
 .venv/
 venv/

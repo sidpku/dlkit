@@ -1,0 +1,42 @@
+experiment:
+  name: sequence_binary
+  output_dir: runs
+  seed: 42
+
+data:
+  train_samples: 65
+  batch_size: 16
+  num_workers: 0
+  pin_memory: false
+  params:
+    val_samples: 32
+
+model:
+  name: mean
+  params:
+    hidden_dim: 8
+
+optim:
+  name: adamw
+  lr: 0.01
+
+trainer:
+  device: cpu
+  precision: fp32
+  max_epochs: 1
+  grad_accum_steps: 2
+  log_every_n_steps: 1
+  enable_tensorboard: false
+
+eval:
+  metrics: [logloss]
+
+checkpoint:
+  enabled: true
+  monitor: val/loss
+  mode: min
+  tie_breaker: null
+  save_last: true
+
+early_stopping:
+  enabled: false
