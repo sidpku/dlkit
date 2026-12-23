@@ -7,6 +7,7 @@ from unittest.mock import patch
 import torch
 from torch.utils.data import DataLoader
 
+from dlkit.callbacks import Callback
 from dlkit.config import FrameworkConfig
 from dlkit.core import BaseDataModule, Batch, BinaryClassificationModule, Trainer
 
@@ -60,6 +61,20 @@ class SkipFirstScaler:
 
     def update(self):
         self.value = 1
+
+
+class StepRecorder(Callback):
+    def __init__(self, amp):
+        self.amp = amp
+        self.steps = []
+
+    def on_fit_start(self, trainer, model):
+        if self.amp:
+            trainer.scaler = torch.amp.GradScaler("cpu", init_scale=8.0)
+            model.weight.register_hook(lambda grad: torch.full_like(grad, float("inf")))
+
+    def on_train_step_end(self, trainer, model, logs):
+        self.steps.append(trainer.global_step)
 
 
 class OptimizerUpdatesTest(unittest.TestCase):
@@ -127,3 +142,26 @@ class OptimizerUpdatesTest(unittest.TestCase):
         self.assertAlmostEqual(trainer.optimizer.param_groups[0]["lr"], 0.05)
         self.assertTrue(torch.isfinite(model.weight).all())
         self.assertLess(model.weight.item(), 1)
+
+    def check_skipped_windows(self, amp):
+        for scheduler in ("cosine", "step"):
+            with self.subTest(scheduler=scheduler):
+                trainer = self.trainer(scheduler, grad_accum_steps=2, log_every_n_steps=1)
+                recorder = StepRecorder(amp)
+                trainer.callbacks.append(recorder)
+                trainer.fit(Linear(), WeightedData([1 if amp else 0] * 3))
+                self.assertEqual(trainer.samples_seen, 3)
+                self.assertEqual(trainer.skipped_steps, 2)
+                self.assertEqual(trainer.global_step, 0)
+                self.assertEqual(recorder.steps, [])
+                self.assertEqual(trainer.optimizer.param_groups[0]["lr"], 0.1)
+                self.assertEqual(trainer.model.weight.item(), 1)
+                if amp:
+                    self.assertEqual(trainer.scaler.get_scale(), 2.0)
+
+    def test_zero_weight_full_and_tail_windows(self):
+        self.check_skipped_windows(amp=False)
+
+    @unittest.skipUnless(hasattr(getattr(torch, "amp", None), "GradScaler"), "需要 CPU GradScaler")
+    def test_amp_overflow_full_and_tail_windows(self):
+        self.check_skipped_windows(amp=True)

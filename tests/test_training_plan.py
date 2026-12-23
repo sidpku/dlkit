@@ -50,6 +50,31 @@ class StopAt(Callback):
             trainer.should_stop = True
 
 
+class FitTrace(Callback):
+    def __init__(self):
+        self.events = []
+        self.lrs = []
+
+    def on_fit_start(self, trainer, model):
+        self.events.append("start")
+
+    def on_train_epoch_start(self, trainer, model, epoch):
+        self.events.append("epoch")
+
+    def on_train_step_end(self, trainer, model, logs):
+        self.events.append(("step", trainer.global_step, trainer.samples_seen))
+        self.lrs.append(logs["train/lr"])
+
+    def on_validation_end(self, trainer, model, metrics):
+        self.events.append(("val", trainer.global_step))
+
+    def on_train_epoch_end(self, trainer, model, epoch, metrics):
+        self.events.append(("end", trainer.epoch_complete))
+
+    def on_fit_end(self, trainer, model):
+        self.events.append("done")
+
+
 class TrainingPlanTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -138,3 +163,54 @@ class TrainingPlanTest(unittest.TestCase):
         resumed.fit(Model(), Data(range(10)))
         rows = resumed.run.metrics_jsonl_path.read_text(encoding="utf-8").splitlines()
         self.assertEqual([r["step"] for r in map(json.loads, rows) if r["event"] == "val"], [3])
+
+    def test_prepared_epoch_matches_fit(self):
+        options = dict(max_epochs=1, grad_accum_steps=2, val_interval_steps=3,
+                       val_interval_epochs=1, log_every_n_steps=1)
+        baseline = self.trainer(**options)
+        trace = FitTrace()
+        baseline.callbacks.append(trace)
+        metrics = baseline.fit(Model(), Data(range(18)))
+        self.assertEqual(trace.events, [
+            "start", "epoch", ("step", 1, 8), ("step", 2, 16), ("step", 3, 18),
+            ("val", 3), ("end", True), "done",
+        ])
+        for actual, expected in zip(trace.lrs, [0.000225, 0.000075, 0.0], strict=True):
+            self.assertAlmostEqual(actual, expected)
+        self.assertAlmostEqual(metrics["val/loss"], 0.672600865, places=6)
+        self.assertAlmostEqual(baseline.model.scale.item(), 0.099440329, places=6)
+
+        trainer = self.trainer(**options)
+        train, val = trainer.prepare_data(Data(range(18)))
+        trainer.prepare_model(Model())
+        trainer.fit_epoch(0, train, val)
+        self.assertEqual(trainer.global_step, 3)
+        self.assertEqual(trainer.last_val_metrics["val/loss"], metrics["val/loss"])
+        torch.testing.assert_close(trainer.model.scale, baseline.model.scale, rtol=0, atol=0)
+        self.assertEqual(trainer.scheduler.state_dict(), baseline.scheduler.state_dict())
+
+    def test_empty_epoch_and_short_final_batch_in_full_window(self):
+        for size, events in [(0, []), (6, [("step", 1, 6), ("val", 1)])]:
+            with self.subTest(size=size):
+                trainer = self.trainer(scheduler="step", max_epochs=1, grad_accum_steps=2,
+                                       log_every_n_steps=1, val_interval_epochs=None)
+                trace = FitTrace()
+                trainer.callbacks.append(trace)
+                trainer.fit(Model(), Data(range(size)))
+                self.assertEqual(trace.events, ["start", "epoch", *events, ("end", True), "done"])
+                self.assertEqual(trainer.skipped_steps, 0)
+
+    def test_resume_uses_next_dataset_epoch(self):
+        class EpochData(Stream):
+            def set_epoch(self, epoch):
+                self.epoch = epoch
+
+            def __iter__(self):
+                yield from range(4 + self.epoch)
+
+        first = self.trainer(max_epochs=1, scheduler="none")
+        first.fit(Model(), Data(EpochData()))
+        resumed = self.trainer(scheduler="none", resume_from=str(first.checkpoint_cb.last_path))
+        resumed.fit(Model(), Data(EpochData()))
+        self.assertEqual(resumed.samples_seen, 9)
+        self.assertEqual(resumed.global_step, 3)
