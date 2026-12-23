@@ -199,3 +199,18 @@ class TrainingPlanTest(unittest.TestCase):
                 trainer.fit(Model(), Data(range(size)))
                 self.assertEqual(trace.events, ["start", "epoch", *events, ("end", True), "done"])
                 self.assertEqual(trainer.skipped_steps, 0)
+
+    def test_resume_uses_next_dataset_epoch(self):
+        class EpochData(Stream):
+            def set_epoch(self, epoch):
+                self.epoch = epoch
+
+            def __iter__(self):
+                yield from range(4 + self.epoch)
+
+        first = self.trainer(max_epochs=1, scheduler="none")
+        first.fit(Model(), Data(EpochData()))
+        resumed = self.trainer(scheduler="none", resume_from=str(first.checkpoint_cb.last_path))
+        resumed.fit(Model(), Data(EpochData()))
+        self.assertEqual(resumed.samples_seen, 9)
+        self.assertEqual(resumed.global_step, 3)

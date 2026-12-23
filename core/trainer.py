@@ -423,6 +423,9 @@ class Trainer:
 
         self.current_epoch = epoch
         self.epoch_complete = False
+        set_epoch = getattr(getattr(train_loader, "dataset", None), "set_epoch", None)
+        if callable(set_epoch):
+            set_epoch(epoch)
         self._dispatch("on_train_epoch_start", self, self.model, epoch)
         reset_peak_memory(self.device)
         epoch_start = time.perf_counter()
