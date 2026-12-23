@@ -413,6 +413,12 @@ class Trainer:
             and self._steps_since_val >= tcfg.val_interval_steps
         )
 
+    def _run_fit_validation(self, val_loader: DataLoader) -> None:
+        self.last_val_metrics = self._run_eval(val_loader, prefix="val")
+        self._dispatch("on_validation_end", self, self.model, self.last_val_metrics)
+        self._samples_since_val = 0
+        self._steps_since_val = 0
+
     def fit_epoch(
         self, epoch: int, train_loader: DataLoader, val_loader: Optional[DataLoader]
     ) -> None:
@@ -487,10 +493,7 @@ class Trainer:
                 window_weight_sum = 0.0
                 window_loss_weighted = 0.0
                 if val_loader is not None and validation_due:
-                    self.last_val_metrics = self._run_eval(val_loader, prefix="val")
-                    self._dispatch("on_validation_end", self, self.model, self.last_val_metrics)
-                    self._samples_since_val = 0
-                    self._steps_since_val = 0
+                    self._run_fit_validation(val_loader)
                     validated_at_epoch_end = True
                     self.model.train()
                     if self.should_stop:
@@ -531,10 +534,7 @@ class Trainer:
             and not validated_at_epoch_end
             and (tail_validation_due or epoch_validation_due)
         ):
-            self.last_val_metrics = self._run_eval(val_loader, prefix="val")
-            self._dispatch("on_validation_end", self, self.model, self.last_val_metrics)
-            self._samples_since_val = 0
-            self._steps_since_val = 0
+            self._run_fit_validation(val_loader)
 
         self.epoch_complete = epoch_exhausted
         self._dispatch("on_train_epoch_end", self, self.model, epoch, epoch_metrics)
