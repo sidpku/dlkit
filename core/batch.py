@@ -70,6 +70,22 @@ class Batch:
             return float(self.batch_size)
         return float(self.weights.sum().item())
 
+    def pin_memory(self) -> "Batch":
+        """供 DataLoader 锁页，旁路元数据保留在普通 CPU 内存中。"""
+        if isinstance(self.inputs, torch.Tensor):
+            inputs = self.inputs.pin_memory()
+        else:
+            inputs = {
+                k: v.pin_memory() if isinstance(v, torch.Tensor) else v
+                for k, v in self.inputs.items()
+            }
+        return Batch(
+            inputs=inputs,
+            targets=self.targets.pin_memory() if self.targets is not None else None,
+            weights=self.weights.pin_memory() if self.weights is not None else None,
+            meta=self.meta,
+        )
+
     def to(self, device: torch.device, non_blocking: bool = False) -> "Batch":
         return Batch(
             inputs=_move_inputs(self.inputs, device, non_blocking=non_blocking),

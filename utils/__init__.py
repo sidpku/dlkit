@@ -7,6 +7,7 @@ from dlkit.utils.experiment import (
     reset_peak_memory,
     resolve_device,
 )
+from dlkit.utils.pickle_io import read_pickle, write_pickle
 from dlkit.utils.registry import Registry
 from dlkit.utils.seed import (
     get_rng_state,
@@ -19,6 +20,8 @@ from dlkit.utils.seed import (
 __all__ = [
     "ExperimentRun",
     "Registry",
+    "read_pickle",
+    "write_pickle",
     "collect_env_info",
     "get_peak_memory_mb",
     "get_rng_state",

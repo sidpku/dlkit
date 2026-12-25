@@ -3,6 +3,7 @@
 !*/
 !*.py
 !.gitignore
+!/AGENTS.md
 !/demo/README.md
 !/demo/sequence_binary/configs/base.yaml
 __pycache__/
