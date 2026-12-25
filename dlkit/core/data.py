@@ -13,7 +13,7 @@ class BaseDataModule(HyperParameters):
     """统一管理训练、验证、测试 DataLoader 的抽象基类。
 
     Batch.inputs 须遵守生产模型的输入契约。模型专属的固定数值变换
-    由独立 FeatureProcessor 在 forward 中完成，详见 dlkit/AGENTS.md。
+    由独立 FeatureProcessor 在 forward 中完成，详见仓库根目录 AGENTS.md。
     """
 
     train_samples: Optional[int] = None  # 无长度的流式数据可在 setup 中从元数据读取

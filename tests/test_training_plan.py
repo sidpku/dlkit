@@ -1,4 +1,4 @@
-"""在 code 目录执行 python -m unittest discover -s dlkit/tests。"""
+"""在仓库根目录执行 python -m unittest discover -s tests。"""
 
 import json
 import tempfile

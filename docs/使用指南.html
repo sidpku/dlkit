@@ -1,0 +1,2285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>dlkit 深度学习二分类建模指南（面向数据分析师）</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --primary: #1d4ed8;
+      --primary-light: #eff6ff;
+      --primary-border: #bfdbfe;
+      --teal: #0f766e;
+      --teal-light: #f0fdfa;
+      --teal-border: #99f6e4;
+      --amber: #b45309;
+      --amber-light: #fffbeb;
+      --amber-border: #fde68a;
+      --rose: #be123c;
+      --rose-light: #fff1f2;
+      --rose-border: #fecdd3;
+      --purple: #6d28d9;
+      --purple-light: #f5f3ff;
+      --code-bg: #0f172a;
+      --code-header: #1e293b;
+      --code-text: #e2e8f0;
+      --sidebar-w: 284px;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.06);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      font-size: 15.5px;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.72;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Layout */
+    .app-shell {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: var(--sidebar-w);
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      overflow-y: auto;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .sidebar-brand {
+      padding: 22px 20px 16px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #fff;
+    }
+
+    .brand-tag {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      color: #bfdbfe;
+      margin-bottom: 8px;
+    }
+
+    .sidebar-brand h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .sidebar-brand p {
+      margin: 4px 0 0;
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      line-height: 1.45;
+    }
+
+    .sidebar-search {
+      padding: 12px 16px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sidebar-search input {
+      width: 100%;
+      padding: 7px 11px;
+      font-size: 0.82rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      background: var(--surface-alt);
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .sidebar-search input:focus {
+      border-color: var(--primary);
+      background: #fff;
+    }
+
+    .nav-tree {
+      padding: 12px 12px 28px;
+      flex: 1;
+    }
+
+    .nav-group {
+      margin-bottom: 14px;
+    }
+
+    .nav-chapter {
+      display: block;
+      padding: 7px 10px;
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--text);
+      text-decoration: none;
+      border-radius: 6px;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .nav-chapter:hover {
+      background: var(--surface-alt);
+      color: var(--primary);
+    }
+
+    .nav-chapter.active {
+      background: var(--primary-light);
+      color: var(--primary);
+    }
+
+    .nav-sub {
+      margin: 3px 0 0 10px;
+      padding-left: 10px;
+      border-left: 1.5px solid var(--border);
+    }
+
+    .nav-sub a {
+      display: block;
+      padding: 4px 8px;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      text-decoration: none;
+      border-radius: 5px;
+      line-height: 1.45;
+      transition: color 0.15s, background 0.15s;
+    }
+
+    .nav-sub a:hover {
+      color: var(--primary);
+      background: var(--surface-alt);
+    }
+
+    .nav-sub a.active {
+      color: var(--primary);
+      font-weight: 600;
+      background: var(--primary-light);
+    }
+
+    /* Main Content */
+    .main-area {
+      margin-left: var(--sidebar-w);
+      flex: 1;
+      min-width: 0;
+      padding: 36px 48px 80px;
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+    }
+
+    /* Hero Header */
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px 36px;
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 32px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: linear-gradient(90deg, #1d4ed8, #0f766e, #6d28d9);
+    }
+
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+    }
+
+    .badge-blue { background: var(--primary-light); color: var(--primary); border-color: var(--primary-border); }
+    .badge-teal { background: var(--teal-light); color: var(--teal); border-color: var(--teal-border); }
+    .badge-purple { background: var(--purple-light); color: var(--purple); border-color: #ddd6fe; }
+    .badge-amber { background: var(--amber-light); color: var(--amber); border-color: var(--amber-border); }
+
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: 1.85rem;
+      line-height: 1.3;
+      letter-spacing: -0.02em;
+    }
+
+    .hero p {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 0.98rem;
+      max-width: 780px;
+    }
+
+    /* Sections */
+    .chapter {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px 36px;
+      margin-bottom: 28px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .chapter-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .chapter-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.95rem;
+      flex-shrink: 0;
+    }
+
+    .chapter-header h2 {
+      margin: 0;
+      font-size: 1.42rem;
+      letter-spacing: -0.01em;
+    }
+
+    h3 {
+      margin: 28px 0 12px;
+      font-size: 1.12rem;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    h3::before {
+      content: "";
+      display: inline-block;
+      width: 4px;
+      height: 17px;
+      border-radius: 2px;
+      background: var(--primary);
+    }
+
+    h4 {
+      margin: 20px 0 8px;
+      font-size: 0.98rem;
+      color: var(--text);
+    }
+
+    p {
+      margin: 0 0 14px;
+    }
+
+    ul, ol {
+      margin: 0 0 16px;
+      padding-left: 22px;
+    }
+
+    li {
+      margin-bottom: 6px;
+    }
+
+    /* Inline code */
+    code {
+      font-family: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      font-size: 0.85em;
+      background: var(--surface-alt);
+      color: #0f172a;
+      border: 1px solid var(--border);
+      padding: 1.5px 6px;
+      border-radius: 5px;
+    }
+
+    /* Code blocks */
+    .code-card {
+      margin: 14px 0 20px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--code-bg);
+      border: 1px solid #1e293b;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .code-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      background: var(--code-header);
+      border-bottom: 1px solid #334155;
+      font-size: 0.78rem;
+      color: #94a3b8;
+      font-family: "JetBrains Mono", Consolas, monospace;
+    }
+
+    .code-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #cbd5e1;
+      font-weight: 600;
+    }
+
+    .code-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #38bdf8;
+      display: inline-block;
+    }
+
+    .copy-btn {
+      background: rgba(255, 255, 255, 0.08);
+      color: #cbd5e1;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 5px;
+      padding: 3px 10px;
+      font-size: 0.74rem;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .copy-btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+      color: #fff;
+    }
+
+    .code-card pre {
+      margin: 0;
+      padding: 15px 18px;
+      overflow-x: auto;
+      font-family: "JetBrains Mono", "SFMono-Regular", Consolas, Menlo, monospace;
+      font-size: 0.83rem;
+      line-height: 1.62;
+      color: var(--code-text);
+    }
+
+    .code-card pre code {
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: inherit;
+      font-size: inherit;
+    }
+
+    /* Syntax accents */
+    .kw { color: #93c5fd; font-weight: 600; }
+    .fn { color: #67e8f9; }
+    .cls { color: #fde047; }
+    .str { color: #86efac; }
+    .cm { color: #94a3b8; font-style: italic; }
+    .num { color: #f9a8d4; }
+    .key { color: #7dd3fc; }
+
+    /* Callouts */
+    .callout {
+      border-radius: var(--radius-sm);
+      padding: 14px 18px;
+      margin: 16px 0;
+      border-left: 4px solid;
+      font-size: 0.92rem;
+    }
+
+    .callout-title {
+      font-weight: 700;
+      margin-bottom: 5px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .callout p:last-child, .callout ul:last-child {
+      margin-bottom: 0;
+    }
+
+    .callout-info { background: var(--primary-light); border-color: var(--primary); }
+    .callout-info .callout-title { color: var(--primary); }
+
+    .callout-tip { background: var(--teal-light); border-color: var(--teal); }
+    .callout-tip .callout-title { color: var(--teal); }
+
+    .callout-warn { background: var(--amber-light); border-color: var(--amber); }
+    .callout-warn .callout-title { color: var(--amber); }
+
+    .callout-danger { background: var(--rose-light); border-color: var(--rose); }
+    .callout-danger .callout-title { color: var(--rose); }
+
+    /* Grids & Cards */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin: 16px 0;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin: 16px 0;
+    }
+
+    .info-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      background: #fcfdff;
+    }
+
+    .info-card h4 {
+      margin: 0 0 8px;
+      font-size: 0.96rem;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .info-card p, .info-card ul {
+      margin: 0;
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+
+    .info-card ul {
+      padding-left: 18px;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      margin: 14px 0 20px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      background: var(--surface);
+    }
+
+    th {
+      background: var(--surface-alt);
+      color: var(--text);
+      font-weight: 700;
+      text-align: left;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-strong);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      color: var(--text-secondary);
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: #f8fafc;
+    }
+
+    /* Diagram box */
+    .diagram-box {
+      margin: 18px 0 22px;
+      padding: 18px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: #fafcff;
+      overflow-x: auto;
+    }
+
+    .diagram-caption {
+      text-align: center;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-top: 10px;
+    }
+
+    /* Step timeline for Chapter 3 */
+    .step-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 22px;
+      margin: 18px 0;
+      background: #ffffff;
+      position: relative;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .step-card:hover {
+      border-color: #93c5fd;
+      box-shadow: var(--shadow-md);
+    }
+
+    .step-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .step-title-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .step-pill {
+      background: #1e3a8a;
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.78rem;
+      padding: 3px 10px;
+      border-radius: 6px;
+      letter-spacing: 0.03em;
+    }
+
+    .step-head h4 {
+      margin: 0;
+      font-size: 1.05rem;
+    }
+
+    .step-file {
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-size: 0.78rem;
+      background: var(--primary-light);
+      color: var(--primary);
+      border: 1px solid var(--primary-border);
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+
+    .verify-bar {
+      margin-top: 12px;
+      padding: 9px 13px;
+      border-radius: 7px;
+      background: var(--teal-light);
+      border: 1px solid var(--teal-border);
+      font-size: 0.85rem;
+      color: #115e59;
+    }
+
+    /* Formula display */
+    .formula-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      padding: 13px 18px;
+      margin: 12px 0 16px;
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-size: 0.88rem;
+      color: #0f172a;
+      overflow-x: auto;
+    }
+
+    /* Interactive checklist */
+    .checklist {
+      list-style: none;
+      padding: 0;
+      margin: 14px 0;
+    }
+
+    .checklist li {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 13px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 8px;
+      background: #fcfdff;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .checklist li:hover {
+      background: var(--surface-alt);
+    }
+
+    .checklist li.checked {
+      background: #f0fdf4;
+      border-color: #86efac;
+      color: var(--text-muted);
+    }
+
+    .checklist input[type="checkbox"] {
+      margin-top: 4px;
+      width: 16px;
+      height: 16px;
+      accent-color: #15803d;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* Mobile top bar */
+    .mobile-bar {
+      display: none;
+      position: sticky;
+      top: 0;
+      z-index: 90;
+      background: #0f172a;
+      color: #fff;
+      padding: 11px 16px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .menu-toggle {
+      background: rgba(255, 255, 255, 0.14);
+      border: none;
+      color: #fff;
+      padding: 5px 11px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    @media (max-width: 960px) {
+      .sidebar {
+        transform: translateX(-100%);
+        transition: transform 0.22s ease;
+      }
+      .sidebar.open {
+        transform: translateX(0);
+        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.25);
+      }
+      .mobile-bar {
+        display: flex;
+      }
+      .main-area {
+        margin-left: 0;
+        padding: 20px 16px 60px;
+      }
+      .chapter, .hero {
+        padding: 22px 18px;
+      }
+      .grid-2, .grid-3 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media print {
+      .sidebar, .mobile-bar, .copy-btn {
+        display: none !important;
+      }
+      .main-area {
+        margin-left: 0;
+        padding: 0;
+      }
+      .chapter, .hero {
+        box-shadow: none;
+        break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="mobile-bar">
+    <strong>dlkit 二分类建模指南</strong>
+    <button class="menu-toggle" onclick="document.getElementById('sidebar').classList.toggle('open')">目录导航</button>
+  </div>
+
+  <div class="app-shell">
+    <!-- Left Navigation -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-tag">Analyst Edition</span>
+        <h1>dlkit 使用指南</h1>
+        <p>原生 PyTorch · 面向二分类与时序建模的数据分析师实战手册</p>
+      </div>
+      <div class="sidebar-search">
+        <input type="text" id="navFilter" placeholder="搜索目录关键字..." oninput="filterNav(this.value)" />
+      </div>
+      <nav class="nav-tree" id="navTree">
+        <div class="nav-group">
+          <a class="nav-chapter" href="#ch1">1. 定位与 5 分钟快速上手</a>
+          <div class="nav-sub">
+            <a href="#ch1-division">1.1 框架与分析师职责分工</a>
+            <a href="#ch1-quickstart">1.2 跑通第一个内置任务</a>
+            <a href="#ch1-artifacts">1.3 实验产物目录解剖</a>
+          </div>
+        </div>
+        <div class="nav-group">
+          <a class="nav-chapter" href="#ch2">2. 整体架构与框架设计说明</a>
+          <div class="nav-sub">
+            <a href="#ch2-overview">2.1 双层架构与六大子包</a>
+            <a href="#ch2-batch">2.2 显式批次契约 Batch</a>
+            <a href="#ch2-datamodule">2.3 数据总管 BaseDataModule</a>
+            <a href="#ch2-module">2.4 二分类基类 BinaryClassificationModule</a>
+            <a href="#ch2-trainer">2.5 训练引擎 Trainer 与生命周期</a>
+          </div>
+        </div>
+        <div class="nav-group">
+          <a class="nav-chapter" href="#ch3">3. Coding 实战指南与编写顺序</a>
+          <div class="nav-sub">
+            <a href="#ch3-contracts">3.1 编码前三条训练/生产一致性契约</a>
+            <a href="#ch3-layout">3.2 标准任务包目录模板</a>
+            <a href="#ch3-order">3.3 推荐的 7 步模块编写顺序</a>
+            <a href="#ch3-pickle">3.4 Pickle 流式缓存工具与使用示例</a>
+            <a href="#ch3-advanced">3.5 进阶参考：多模态序列与流式缓存</a>
+          </div>
+        </div>
+        <div class="nav-group">
+          <a class="nav-chapter" href="#ch4">4. YAML 配置速查与实验工作流</a>
+          <div class="nav-sub">
+            <a href="#ch4-yaml">4.1 全景配置模板与校验规则</a>
+            <a href="#ch4-recipes">4.2 日常高频实验配方（5 个场景）</a>
+          </div>
+        </div>
+        <div class="nav-group">
+          <a class="nav-chapter" href="#ch5">5. 评估指标与加权数学口径</a>
+          <div class="nav-sub">
+            <a href="#ch5-loss">5.1 样本加权损失与跨批梯度累积</a>
+            <a href="#ch5-metrics">5.2 AUC / KS / AP / LogLoss 口径</a>
+          </div>
+        </div>
+        <div class="nav-group">
+          <a class="nav-chapter" href="#ch6">6. 常见报错与防坑 Checklist</a>
+          <div class="nav-sub">
+            <a href="#ch6-pitfalls">6.1 高频报错速查表</a>
+            <a href="#ch6-checklist">6.2 提测与上线前自检清单</a>
+          </div>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Right Content -->
+    <main class="main-area">
+      <div class="container">
+        <!-- Hero -->
+        <header class="hero">
+          <div class="badge-row">
+            <span class="badge badge-blue">Python 3.12 · Conda fico</span>
+            <span class="badge badge-teal">原生 PyTorch · 零第三方黑盒依赖</span>
+            <span class="badge badge-purple">全链路 sample_weight 支持</span>
+            <span class="badge badge-amber">专注二分类建模</span>
+          </div>
+          <h1>dlkit 深度学习建模说明文档</h1>
+          <p>
+            <code>dlkit</code> 是一套吸收了 <em>d2l</em> 简洁面向对象直觉、去除教学与 Notebook 冗余依赖的工程化深度学习框架。
+            本指南专为<strong>使用深度学习进行二分类建模的数据分析师</strong>编写，帮助你用最清晰的模块边界和编码顺序完成从原始样本解析、基线验证、复杂网络迭代到生产对齐的全流程。
+          </p>
+        </header>
+
+        <!-- ==================== CHAPTER 1 ==================== -->
+        <section class="chapter" id="ch1">
+          <div class="chapter-header">
+            <span class="chapter-num">1</span>
+            <h2>定位与 5 分钟快速上手</h2>
+          </div>
+
+          <h3 id="ch1-division">1.1 框架与分析师的职责分工</h3>
+          <p>
+            在传统脚本式建模中，数据分析师往往要把特征解析、<code>for epoch</code> 训练循环、混合精度、梯度累积、AUC/KS 计算和模型保存混写在一个几百行的脚本里——一旦引入样本权重（<code>sample_weight</code>）或多进程流式读取，极易产生隐蔽的统计口径偏差。<code>dlkit</code> 将通用工程逻辑彻底收归底座：
+          </p>
+
+          <div class="grid-2">
+            <div class="info-card" style="border-color: #99f6e4; background: #f0fdfa;">
+              <h4 style="color: #0f766e;">分析师只需专注 3 件事</h4>
+              <ul>
+                <li><strong>数据清洗与组批</strong>：把业务原始记录转为干净的 CPU 张量，组装成标准 <code>Batch</code>（遵守生产输入口径）。</li>
+                <li><strong>特征加工与网络结构</strong>：编写独立的 <code>FeatureProcessor</code> 和继承 <code>BinaryClassificationModule</code> 的模型 <code>forward(inputs) -> logits</code>。</li>
+                <li><strong>实验配置与特征分析</strong>：通过 YAML 和 <code>--override</code> 调整窗口、结构与超参，分析分组 AUC/KS。</li>
+              </ul>
+            </div>
+            <div class="info-card" style="border-color: #bfdbfe; background: #eff6ff;">
+              <h4 style="color: #1d4ed8;">dlkit 自动兜底 8 件事</h4>
+              <ul>
+                <li><strong>随机种子与可复现环境快照</strong>（Python / Torch / GPU 信息自动落盘）。</li>
+                <li><strong>CPU → GPU/MPS 自动设备迁移</strong>与锁页内存（<code>pin_memory</code>）。</li>
+                <li><strong>参数自动分组</strong>（<code>bias</code> / <code>LayerNorm</code> 自动免除权重衰减）。</li>
+                <li><strong>带样本权重的精确梯度累积</strong>（自动处理末尾不足窗口的尾批，绝不放大尾批梯度）。</li>
+                <li><strong>AMP 混合精度（fp16 / bf16）与全局梯度范数裁剪</strong>。</li>
+                <li><strong>纯 NumPy 加权指标</strong>（<code>auc</code> / <code>ks</code> / <code>ap</code> / <code>logloss</code>、等权对照及 <code>group_by</code> 分组统计）。</li>
+                <li><strong>早停（EarlyStopping）与双断点管理</strong>（选模用 <code>best.pt</code>，续训用 <code>last.pt</code>）。</li>
+                <li><strong>多端日志同步</strong>（终端、<code>train.log</code>、<code>metrics.csv</code>、<code>metrics.jsonl</code>、TensorBoard）。</li>
+              </ul>
+            </div>
+          </div>
+
+          <h3 id="ch1-quickstart">1.2 5 分钟跑通第一个内置二分类任务</h3>
+          <p>
+            仓库提供了一个完全在内存中生成的变长序列二分类示例 <code>examples.sequence_binary</code>（序列元素之和大于 0 时标签为 1，空序列标签为 0，每条样本带非负随机权重）。
+            请在<strong>包含 <code>pyproject.toml</code> 的仓库根目录</strong>运行示例和测试。在其他项目使用框架时，可从仓库根目录执行 <code>python -m pip install -e .</code>。
+          </p>
+
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>Terminal · 快速验证与超参覆写</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="cm"># 1. 激活统一开发环境（Python 3.12 + PyTorch + NumPy + PyYAML）</span>
+conda activate fico
+
+<span class="cm"># 2. 在仓库根目录安装框架。已具备所有依赖时可跳过此步</span>
+python -m pip install -e .
+
+<span class="cm"># 3. 运行内置变长序列二分类示例（默认 CPU 跑 1 轮：65 条训练样本，batch_size=16，每 2 批累积更新一次）</span>
+python -m examples.sequence_binary.train \
+  --config examples/sequence_binary/configs/base.yaml
+
+<span class="cm"># 4. 不改 YAML 文件，直接用 --override 做多轮调参实验</span>
+python -m examples.sequence_binary.train \
+  --config examples/sequence_binary/configs/base.yaml \
+  --override trainer.max_epochs=5 optim.lr=0.005 eval.metrics="[auc,ks,logloss]"
+
+<span class="cm"># 5. 运行框架自带单元测试验证环境完整性</span>
+python -m unittest discover -s tests -v</code></pre>
+          </div>
+
+          <h3 id="ch1-artifacts">1.3 实验产物目录解剖（<code>runs/</code>）</h3>
+          <p>
+            每次启动 <code>Trainer(cfg)</code>，框架都会在 <code>{experiment.output_dir}/{experiment.name}/{run_id}/</code> 下创建独立实验目录。即使并发启动或重复指定了相同的 <code>run_id</code>，框架也会自动追加 <code>_1</code>、<code>_2</code> 后缀，<strong>绝不覆盖历史实验记录</strong>：
+          </p>
+
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>实验目录结构</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code>runs/sequence_binary/20261225_223000_seed42/
+├── resolved_config.yaml   <span class="cm"># 合并了所有 --config 与 --override 后的最终完整配置（复现实验直接用它）</span>
+├── env_info.json          <span class="cm"># Python/PyTorch/NumPy 版本、操作系统、CUDA 与显卡型号快照</span>
+├── train.log              <span class="cm"># 完整控制台文本日志（含训练计划步数、每步 grad_norm、验证指标与耗时）</span>
+├── metrics.jsonl          <span class="cm"># 逐事件结构化日志（step 级训练损失 + validation 级全部指标，适合脚本聚合）</span>
+├── metrics.csv            <span class="cm"># 表格化指标汇总（可直接用 Excel / Pandas 读取画图对比实验）</span>
+├── tb/                    <span class="cm"># TensorBoard 事件目录（未安装 tensorboard 时自动优雅跳过，不报错）</span>
+└── checkpoints/
+    ├── best.pt            <span class="cm"># 按 checkpoint.monitor（如 val/auc 最大）选出的最佳模型 → 用于离线评估、选模与上线推理</span>
+    └── last.pt            <span class="cm"># 仅在自然读完整轮（epoch_complete=True）后更新 → 唯一合法的断点续训（--resume）入口</span></code></pre>
+          </div>
+        </section>
+
+        <!-- ==================== CHAPTER 2 ==================== -->
+        <section class="chapter" id="ch2">
+          <div class="chapter-header">
+            <span class="chapter-num">2</span>
+            <h2>整体架构与框架设计说明</h2>
+          </div>
+
+          <h3 id="ch2-overview">2.1 双层架构与六大子包</h3>
+          <p>
+            建模代码库严格拆分为<strong>上层任务包（<code>tasks/&lt;task_name&gt;/</code>）</strong>与<strong>下层通用框架（<code>dlkit/</code>）</strong>。分析师日常开发只在自己的任务包内新增或修改代码，<strong>不要为特定业务特征去侵入修改 <code>dlkit/</code> 源码</strong>。
+          </p>
+
+          <!-- SVG Diagram 1: Layered Architecture -->
+          <div class="diagram-box">
+            <svg viewBox="0 0 880 430" width="100%" xmlns="http://www.w3.org/2000/svg" style="min-width: 680px; display: block; margin: 0 auto;">
+              <defs>
+                <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8" />
+                </marker>
+                <marker id="arrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e" />
+                </marker>
+              </defs>
+
+              <!-- Upper Layer Background: Analyst Task Package -->
+              <rect x="16" y="14" width="848" height="178" rx="12" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.5" />
+              <text x="34" y="40" font-size="14" font-weight="700" fill="#0f766e">上层：建模任务包 tasks/&lt;your_task&gt;/ （数据分析师编写区）</text>
+
+              <!-- CPU Data Zone -->
+              <rect x="34" y="54" width="330" height="122" rx="9" fill="#ffffff" stroke="#99f6e4" stroke-width="1.5" />
+              <text x="48" y="75" font-size="12" font-weight="700" fill="#115e59">CPU 数据接入与生产输入构造</text>
+              <rect x="48" y="86" width="142" height="34" rx="6" fill="#f1f5f9" stroke="#cbd5e1" />
+              <text x="119" y="107" font-size="11.5" text-anchor="middle" fill="#0f172a">schema / preprocessing</text>
+              <rect x="204" y="86" width="146" height="34" rx="6" fill="#f1f5f9" stroke="#cbd5e1" />
+              <text x="277" y="107" font-size="11.5" text-anchor="middle" fill="#0f172a">dataset / collate.py</text>
+              <rect x="48" y="128" width="302" height="36" rx="6" fill="#ccfbf1" stroke="#2dd4bf" />
+              <text x="199" y="150" font-size="12" font-weight="600" text-anchor="middle" fill="#134e4a">data.py (继承 BaseDataModule → 产出 Batch)</text>
+
+              <!-- GPU Model Zone -->
+              <rect x="382" y="54" width="292" height="122" rx="9" fill="#ffffff" stroke="#bfdbfe" stroke-width="1.5" />
+              <text x="396" y="75" font-size="12" font-weight="700" fill="#1e40af">模型设备侧（随模型迁入 GPU / CPU）</text>
+              <rect x="396" y="86" width="264" height="34" rx="6" fill="#eff6ff" stroke="#93c5fd" />
+              <text x="528" y="107" font-size="11.5" font-weight="600" text-anchor="middle" fill="#1e3a8a">feature_processor.py (nn.Module 固定特征)</text>
+              <rect x="396" y="128" width="264" height="36" rx="6" fill="#dbeafe" stroke="#60a5fa" />
+              <text x="528" y="150" font-size="12" font-weight="600" text-anchor="middle" fill="#1e3a8a">model.py (继承 BinaryClassificationModule)</text>
+
+              <!-- Entry & Config Zone -->
+              <rect x="692" y="54" width="154" height="122" rx="9" fill="#ffffff" stroke="#ddd6fe" stroke-width="1.5" />
+              <text x="706" y="75" font-size="12" font-weight="700" fill="#5b21b6">实验配置与组装</text>
+              <rect x="706" y="86" width="126" height="34" rx="6" fill="#f5f3ff" stroke="#c4b5fd" />
+              <text x="769" y="107" font-size="11.5" text-anchor="middle" fill="#4c1d95">configs/*.yaml</text>
+              <rect x="706" y="128" width="126" height="36" rx="6" fill="#ede9fe" stroke="#a78bfa" />
+              <text x="769" y="150" font-size="12" font-weight="600" text-anchor="middle" fill="#4c1d95">train.py (主入口)</text>
+
+              <!-- Connector Arrows between Layers -->
+              <line x1="199" y1="192" x2="199" y2="226" stroke="#0f766e" stroke-width="2" marker-end="url(#arrowTeal)" />
+              <line x1="528" y1="192" x2="528" y2="226" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arrowBlue)" />
+              <line x1="769" y1="192" x2="769" y2="226" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arrowBlue)" />
+
+              <!-- Lower Layer Background: dlkit Framework -->
+              <rect x="16" y="230" width="848" height="186" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" />
+              <text x="34" y="256" font-size="14" font-weight="700" fill="#1e3a8a">下层：dlkit 通用深度学习框架底座 （开箱即用 · 跨项目复用）</text>
+
+              <!-- Core Box -->
+              <rect x="34" y="270" width="812" height="58" rx="8" fill="#1e3a8a" />
+              <text x="440" y="294" font-size="13" font-weight="700" text-anchor="middle" fill="#ffffff">dlkit.core — 核心抽象与调度中枢</text>
+              <text x="440" y="315" font-size="11.5" text-anchor="middle" fill="#bfdbfe">Batch  |  BaseDataModule  |  BaseModule &amp; BinaryClassificationModule  |  Trainer (fit / validate / predict)  |  HyperParameters</text>
+
+              <!-- 5 Supporting Subpackages -->
+              <rect x="34" y="340" width="154" height="60" rx="7" fill="#ffffff" stroke="#93c5fd" />
+              <text x="111" y="362" font-size="12" font-weight="700" text-anchor="middle" fill="#1e3a8a">dlkit.config</text>
+              <text x="111" y="382" font-size="10.8" text-anchor="middle" fill="#475569">FrameworkConfig 校验</text>
+              <text x="111" y="395" font-size="10.8" text-anchor="middle" fill="#475569">YAML 合并与 CLI 覆写</text>
+
+              <rect x="198" y="340" width="154" height="60" rx="7" fill="#ffffff" stroke="#93c5fd" />
+              <text x="275" y="362" font-size="12" font-weight="700" text-anchor="middle" fill="#1e3a8a">dlkit.optim</text>
+              <text x="275" y="382" font-size="10.8" text-anchor="middle" fill="#475569">AdamW / Adam / SGD</text>
+              <text x="275" y="395" font-size="10.8" text-anchor="middle" fill="#475569">免衰减分组 · 余弦预热</text>
+
+              <rect x="362" y="340" width="156" height="60" rx="7" fill="#ffffff" stroke="#93c5fd" />
+              <text x="440" y="362" font-size="12" font-weight="700" text-anchor="middle" fill="#1e3a8a">dlkit.metrics</text>
+              <text x="440" y="382" font-size="10.8" text-anchor="middle" fill="#475569">纯 NumPy 加权指标</text>
+              <text x="440" y="395" font-size="10.8" text-anchor="middle" fill="#475569">AUC / KS / AP / LogLoss</text>
+
+              <rect x="528" y="340" width="154" height="60" rx="7" fill="#ffffff" stroke="#93c5fd" />
+              <text x="605" y="362" font-size="12" font-weight="700" text-anchor="middle" fill="#1e3a8a">dlkit.callbacks</text>
+              <text x="605" y="382" font-size="10.8" text-anchor="middle" fill="#475569">ModelCheckpoint / 早停</text>
+              <text x="605" y="395" font-size="10.8" text-anchor="middle" fill="#475569">Log / CSV / TensorBoard</text>
+
+              <rect x="692" y="340" width="154" height="60" rx="7" fill="#ffffff" stroke="#93c5fd" />
+              <text x="769" y="362" font-size="12" font-weight="700" text-anchor="middle" fill="#1e3a8a">dlkit.utils</text>
+              <text x="769" y="382" font-size="10.8" text-anchor="middle" fill="#475569">ExperimentRun 目录</text>
+              <text x="769" y="395" font-size="10.8" text-anchor="middle" fill="#475569">随机种子 · Registry</text>
+            </svg>
+            <div class="diagram-caption">图 2-1：dlkit 双层架构与职责边界（上层业务任务包 vs 下层通用框架底座）</div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>dlkit 子包</th>
+                  <th>核心导出类 / 函数</th>
+                  <th>对数据分析师的作用</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>dlkit.core</code></td>
+                  <td><code>Batch</code>, <code>BaseDataModule</code>, <code>BinaryClassificationModule</code>, <code>Trainer</code>, <code>HyperParameters</code></td>
+                  <td>日常打交道最多的核心层：定义了批次格式、数据加载接口、二分类模型基类与训练调度器。</td>
+                </tr>
+                <tr>
+                  <td><code>dlkit.config</code></td>
+                  <td><code>FrameworkConfig</code>, <code>load_config</code>, <code>parse_cli_config</code></td>
+                  <td>启动时对 YAML 字段名和数值范围做强类型校验（拼错配置项立刻报错，不会静默失效）。</td>
+                </tr>
+                <tr>
+                  <td><code>dlkit.optim</code></td>
+                  <td><code>build_optimizer</code>, <code>build_scheduler</code></td>
+                  <td>由 <code>BaseModule.configure_optimizers</code> 自动调用，内置 <code>adamw</code>/<code>adam</code>/<code>sgd</code> 与余弦退火预热调度。</td>
+                </tr>
+                <tr>
+                  <td><code>dlkit.metrics</code></td>
+                  <td><code>EpochMetricEvaluator</code>, <code>weighted_roc_auc</code>, <code>weighted_ks</code>, <code>weighted_average_precision</code>, <code>weighted_logloss</code></td>
+                  <td>在验证/测试集上按整轮样本汇总计算精确的加权指标、等权参考指标以及按 <code>meta</code> 字段分组的指标。</td>
+                </tr>
+                <tr>
+                  <td><code>dlkit.callbacks</code></td>
+                  <td><code>Callback</code>, <code>ModelCheckpoint</code>, <code>EarlyStopping</code>, <code>ConsoleAndFileLogger</code>, <code>JsonlCsvLogger</code>, <code>TensorBoardLogger</code></td>
+                  <td>无需手写保存与日志代码；如需自定义监控（如梯度分布统计），继承 <code>Callback</code> 传入 <code>Trainer(..., callbacks=[...])</code> 即可。</td>
+                </tr>
+                <tr>
+                  <td><code>dlkit.utils</code></td>
+                  <td><code>ExperimentRun</code>, <code>seed_everything</code>, <code>Registry</code></td>
+                  <td>统一固定 Python / NumPy / PyTorch 随机种子，管理实验目录，提供轻量模型注册表。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3 id="ch2-batch">2.2 显式批次契约：<code>Batch</code></h3>
+          <p>
+            <code>dlkit</code> 摒弃了按位置猜含义的 <code>(x1, x2, y)</code> 元组约定，强制要求训练、验证、预测的所有 <code>DataLoader</code>（通过自定义 <code>collate_fn</code>）统一返回 <code>dlkit.core.Batch</code> 实例：
+          </p>
+
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>dlkit.core.Batch 字段契约</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="kw">@dataclass</span>
+<span class="kw">class</span> <span class="cls">Batch</span>:
+    inputs: Union[torch.Tensor, Dict[str, torch.Tensor]]  <span class="cm"># 喂给 model(batch.inputs) 的唯一入参，对齐生产输入</span>
+    targets: Optional[torch.Tensor] = <span class="kw">None</span>                <span class="cm"># 二分类标签 float32 [B]，取值为 0 或 1；推理阶段可为 None</span>
+    weights: Optional[torch.Tensor] = <span class="kw">None</span>                <span class="cm"># 样本权重 float32 [B]，非负有限值；等权任务直接传 None</span>
+    meta: Optional[List[Dict[str, Any]]] = <span class="kw">None</span>           <span class="cm"># 长度为 B 的字典列表（如 sample_id、月份、客群），保留在 CPU</span></code></pre>
+          </div>
+
+          <ul>
+            <li><strong>自动权重校验</strong>：<code>Batch</code> 初始化时会自动检查 <code>weights</code> 形状是否为 <code>[B]</code>（或 <code>[B, 1]</code> 自动展平），一旦混入负数、<code>NaN</code> 或 <code>Inf</code> 会立即抛出 <code>ValueError</code>，把脏权重拦在进入 GPU 之前。</li>
+            <li><strong>智能设备搬运与锁页</strong>：<code>Trainer</code> 调用 <code>batch.to(device)</code> 和 DataLoader 调用 <code>batch.pin_memory()</code> 时，只有 <code>inputs</code>、<code>targets</code>、<code>weights</code> 中的张量会锁页并迁入 GPU；<strong>字符串或业务主键所在的 <code>meta</code> 始终留在普通 CPU 内存</strong>，零显存开销即可支持 <code>eval.group_by</code> 分组评估与预测结果回溯。</li>
+          </ul>
+
+          <h3 id="ch2-datamodule">2.3 数据总管：<code>BaseDataModule</code></h3>
+          <p>
+            <code>BaseDataModule</code> 负责把训练集、验证集（以及可选测试集）的 <code>DataLoader</code> 组装封装在一处：
+          </p>
+          <ul>
+            <li><code>setup(stage)</code>：<code>Trainer.fit()</code> 会自动调用 <code>datamodule.setup("fit")</code>，<code>Trainer.validate(..., stage="test")</code> 会调用 <code>setup("test")</code>。请确保 <code>setup()</code> <strong>幂等（允许被重复调用而不产生副作用）</strong>。</li>
+            <li><code>get_dataloader(train: bool)</code>：最简写法只需实现这一个方法，<code>train_dataloader()</code> 与 <code>val_dataloader()</code> 默认自动委托给它；若有独立测试集可额外重写 <code>test_dataloader()</code>。</li>
+            <li><strong>流式数据集（<code>IterableDataset</code>）的两大约定</strong>：
+              <ol>
+                <li>若数据集没有 <code>__len__</code>，但希望使用余弦学习率调度器（如 <code>cosine</code> / <code>linear_warmup_cosine</code>），可在 DataModule 属性或 YAML 的 <code>data.train_samples</code> 中提供每轮分片前的训练总样本数，<code>Trainer</code> 会按多 worker 分片规则自动估算 <code>steps_per_epoch</code> 与 <code>total_steps</code>。</li>
+                <li>若流式数据集实现了 <code>set_epoch(epoch: int)</code> 方法，<code>Trainer</code> 会在每轮开始时自动把当前轮号 <code>0, 1, 2...</code> 注入进去，确保每轮局部洗牌种子不同且断点续训时洗牌顺序可严格复现。</li>
+              </ol>
+            </li>
+          </ul>
+
+          <h3 id="ch2-module">2.4 二分类模型基类：<code>BinaryClassificationModule</code></h3>
+          <p>
+            做二分类建模时，直接继承 <code>dlkit.core.BinaryClassificationModule</code>（它继承自底层的 <code>BaseModule</code> 与 <code>HyperParameters</code>）。<strong>你只需要写 <code>__init__</code> 和 <code>forward(inputs)</code> 两个方法</strong>：
+          </p>
+
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>BinaryClassificationModule 内部机制一览</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="kw">class</span> <span class="cls">MyBinaryModel</span>(<span class="cls">BinaryClassificationModule</span>):
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, hidden_dim: int = <span class="num">64</span>, pos_weight: float | <span class="kw">None</span> = <span class="kw">None</span>):
+        <span class="cm"># 可选传入正样本类别权重 pos_weight（无特殊需求保持默认 None 即可）</span>
+        super().__init__(pos_weight=pos_weight)
+        self.save_hyperparameters()  <span class="cm"># HyperParameters 混入能力：自动把构造入参保存为实例属性</span>
+        self.net = ...
+
+    <span class="kw">def</span> <span class="fn">forward</span>(self, inputs: dict[str, torch.Tensor]) -> torch.Tensor:
+        <span class="cm"># 返回形状为 [B] 的未激活实数 logits（千万不要在这里调用 torch.sigmoid！）</span>
+        logits = self.net(...)
+        <span class="kw">return</span> logits.squeeze(<span class="num">-1</span>)</code></pre>
+          </div>
+
+          <p>基类已经在底层为你自动接好了全套训练、验证与预测钩子：</p>
+          <ul>
+            <li><strong>训练与验证损失（<code>compute_per_sample_loss</code> + <code>compute_loss</code>）</strong>：无论外层是否开启 <code>fp16</code>/<code>bf16</code> 混合精度，基类都会先将 <code>logits</code> 和 <code>targets</code> 转为 <strong><code>float32</code></strong>，调用数值稳定的 <code>F.binary_cross_entropy_with_logits(..., reduction="none")</code> 算出逐样本损失，再按 <code>Batch.weights</code> 做加权平均，返回 <code>(weighted_loss, weight_sum)</code>。</li>
+            <li><strong>验证与预测分数提取（<code>extract_predictions</code>）</strong>：在验证计算 AUC/KS/LogLoss 和调用 <code>trainer.predict()</code> 时，基类会自动执行 <code>torch.sigmoid(outputs.float().reshape(-1))</code> 输出 <code>[0, 1]</code> 风险概率。</li>
+            <li><strong>自定义分组学习率（可选进阶）</strong>：默认无需编写优化器代码；如果你希望底层编码器用小学习率、分类头用大学习率，只需在模型子类中重写 <code>configure_optimizers(self, optim_cfg, total_steps) -> (optimizer, scheduler, interval)</code>。</li>
+          </ul>
+
+          <h3 id="ch2-trainer">2.5 训练引擎：<code>Trainer</code> 与完整数据生命周期</h3>
+          <p>
+            <code>Trainer</code> 对外提供三个核心调用入口：
+          </p>
+          <ul>
+            <li><code>trainer.fit(model, datamodule)</code>：执行完整训练、周期性验证、早停判断与 <code>best.pt</code> / <code>last.pt</code> 保存（若配置了 <code>resume_from</code> 则自动从完整轮次断点恢复）。</li>
+            <li><code>trainer.validate(model, datamodule, checkpoint_path=..., stage="val" | "test")</code>：加载指定权重（如 <code>best.pt</code>，内部自动以 <code>weights_only=True</code> 加载模型参数）独立跑一次验证集或测试集评估。</li>
+            <li><code>trainer.predict(model, dataloader, checkpoint_path=...)</code>：对任意产出 <code>Batch</code> 的 DataLoader（<code>targets</code> 可为 <code>None</code>）批量推理，返回 <code>{"preds": cpu_float32_probs, "meta": meta_list}</code>。</li>
+          </ul>
+
+          <!-- SVG Diagram 2: End-to-End Sample Lifecycle -->
+          <div class="diagram-box">
+            <svg viewBox="0 0 880 280" width="100%" xmlns="http://www.w3.org/2000/svg" style="min-width: 680px; display: block; margin: 0 auto;">
+              <!-- Step 1: Raw Data -->
+              <rect x="16" y="45" width="132" height="190" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" />
+              <text x="82" y="72" font-size="12" font-weight="700" text-anchor="middle" fill="#334155">1. 原始数据源</text>
+              <text x="82" y="102" font-size="11" text-anchor="middle" fill="#64748b">分片缓存 / Parquet</text>
+              <text x="82" y="122" font-size="11" text-anchor="middle" fill="#64748b">dataset.py 流式分片</text>
+              <text x="82" y="142" font-size="11" text-anchor="middle" fill="#64748b">按 epoch 局部洗牌</text>
+              <rect x="28" y="164" width="108" height="52" rx="6" fill="#e2e8f0" />
+              <text x="82" y="186" font-size="10.5" font-weight="600" text-anchor="middle" fill="#0f172a">preprocessing.py</text>
+              <text x="82" y="203" font-size="10" text-anchor="middle" fill="#475569">单条校验 &amp; 对齐</text>
+
+              <line x1="148" y1="140" x2="174" y2="140" stroke="#0f766e" stroke-width="2" marker-end="url(#arrowTeal)" />
+
+              <!-- Step 2: CPU Batch -->
+              <rect x="178" y="45" width="156" height="190" rx="10" fill="#f0fdfa" stroke="#2dd4bf" stroke-width="1.5" />
+              <text x="256" y="72" font-size="12" font-weight="700" text-anchor="middle" fill="#0f766e">2. collate → Batch</text>
+              <rect x="192" y="86" width="128" height="32" rx="5" fill="#ccfbf1" />
+              <text x="256" y="106" font-size="11" font-weight="600" text-anchor="middle" fill="#134e4a">inputs (对齐生产!)</text>
+              <rect x="192" y="124" width="128" height="26" rx="5" fill="#ffffff" stroke="#99f6e4" />
+              <text x="256" y="141" font-size="10.5" text-anchor="middle" fill="#0f766e">targets [B] (0 / 1)</text>
+              <rect x="192" y="156" width="128" height="26" rx="5" fill="#ffffff" stroke="#99f6e4" />
+              <text x="256" y="173" font-size="10.5" text-anchor="middle" fill="#0f766e">weights [B] (&gt;= 0)</text>
+              <rect x="192" y="188" width="128" height="32" rx="5" fill="#f1f5f9" stroke="#cbd5e1" />
+              <text x="256" y="208" font-size="10.5" text-anchor="middle" fill="#475569">meta (常驻 CPU)</text>
+
+              <line x1="334" y1="125" x2="368" y2="125" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arrowBlue)" />
+              <text x="351" y="114" font-size="9.5" text-anchor="middle" fill="#1d4ed8">.to(dev)</text>
+
+              <!-- Step 3: Model Forward -->
+              <rect x="372" y="45" width="218" height="190" rx="10" fill="#eff6ff" stroke="#60a5fa" stroke-width="1.5" />
+              <text x="481" y="72" font-size="12" font-weight="700" text-anchor="middle" fill="#1e3a8a">3. 模型 forward(inputs)</text>
+              <rect x="388" y="88" width="186" height="44" rx="6" fill="#ffffff" stroke="#93c5fd" />
+              <text x="481" y="107" font-size="11" font-weight="700" text-anchor="middle" fill="#1d4ed8">FeatureProcessor (nn.Module)</text>
+              <text x="481" y="123" font-size="10" text-anchor="middle" fill="#475569">掩码生成 · 派生统计 · 位置/日龄</text>
+
+              <line x1="481" y1="132" x2="481" y2="148" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrowBlue)" />
+
+              <rect x="388" y="152" width="186" height="66" rx="6" fill="#dbeafe" stroke="#3b82f6" />
+              <text x="481" y="174" font-size="11.5" font-weight="700" text-anchor="middle" fill="#1e3a8a">编码器 + 分类头 (MLP/Attn)</text>
+              <text x="481" y="193" font-size="11" text-anchor="middle" fill="#1e40af">输出未激活 Logits: float [B]</text>
+              <text x="481" y="209" font-size="10" text-anchor="middle" fill="#3b82f6">(使用 .squeeze(-1) 保单样本批)</text>
+
+              <!-- Split to Train vs Val/Prod -->
+              <line x1="590" y1="105" x2="628" y2="85" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arrowBlue)" />
+              <line x1="590" y1="180" x2="628" y2="195" stroke="#0f766e" stroke-width="2" marker-end="url(#arrowTeal)" />
+
+              <!-- Step 4A: Training Update -->
+              <rect x="632" y="28" width="232" height="104" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5" />
+              <text x="748" y="52" font-size="12" font-weight="700" text-anchor="middle" fill="#b45309">4A. 训练阶段 (Trainer 自动调度)</text>
+              <text x="748" y="73" font-size="10.8" text-anchor="middle" fill="#78350f">fp32 BCEWithLogitsLoss × weights</text>
+              <text x="748" y="91" font-size="10.8" text-anchor="middle" fill="#78350f">累积窗口反传 → 除以窗口总权重</text>
+              <text x="748" y="109" font-size="10.8" text-anchor="middle" fill="#78350f">unscale → 梯度裁剪 → optimizer.step()</text>
+
+              <!-- Step 4B: Eval & Production -->
+              <rect x="632" y="148" width="232" height="104" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5" />
+              <text x="748" y="172" font-size="12" font-weight="700" text-anchor="middle" fill="#15803d">4B. 验证评估 &amp; 生产推理</text>
+              <text x="748" y="193" font-size="10.8" text-anchor="middle" fill="#166534">验证/predict: 自动 Sigmoid → 概率 [B]</text>
+              <text x="748" y="211" font-size="10.8" text-anchor="middle" fill="#166534">汇总全集 + meta 计算加权/分组 AUC, KS</text>
+              <text x="748" y="229" font-size="10.8" text-anchor="middle" fill="#166534">上线导出: ProbabilityWrapper 包一层 Sigmoid</text>
+            </svg>
+            <div class="diagram-caption">图 2-2：一条数据从磁盘流式读取到训练参数更新、离线验证与生产推理的完整路径</div>
+          </div>
+        </section>
+
+        <!-- ==================== CHAPTER 3 ==================== -->
+        <section class="chapter" id="ch3">
+          <div class="chapter-header">
+            <span class="chapter-num">3</span>
+            <h2>新任务 Coding 实战指南与推荐编写顺序</h2>
+          </div>
+
+          <p>
+            本章是数据分析师日常写代码最核心的实操规范。开始敲第一行模型代码前，请先牢记<strong>训练与生产一致性三大设计契约</strong>，然后严格按照<strong>7 步编码顺序</strong>推进——每写完一步都能立刻验证，绝不在最后联调时面对一团乱麻。
+          </p>
+
+          <h3 id="ch3-contracts">3.1 编码前的三条设计契约（训练与生产输入一致性）</h3>
+          <p>
+            深度学习风控/时序模型上线最痛苦的事故，莫过于“离线 AUC 很高，上线后推理输入字段对不上，或者离线在 DataLoader 里用 Python 算了一堆派生统计特征，上线推理服务里漏算/算错导致模型分数漂移”。为此，<code>dlkit</code> 规定了三条硬性架构边界：
+          </p>
+
+          <div class="grid-3">
+            <div class="info-card" style="border-top: 3px solid #0f766e;">
+              <h4>契约 1：Batch.inputs 对齐生产</h4>
+              <p>
+                DataModule 向模型提供的 <code>Batch.inputs</code> 必须与<strong>生产推理接口的输入完全一致</strong>（包括字典键名、张量形状、数据类型、类别编码和数值变换口径，如是否已做 <code>log1p</code>）。<br/><br/>
+                CPU 侧只负责读取、合法性校验、稀疏格式展开、时间对齐和组批；标签 <code>targets</code>、权重 <code>weights</code> 和旁路信息 <code>meta</code> 独立放在 <code>Batch</code> 的其他属性上，绝不混入 <code>inputs</code>。
+              </p>
+            </div>
+            <div class="info-card" style="border-top: 3px solid #1d4ed8;">
+              <h4>契约 2：FeatureProcessor 入模</h4>
+              <p>
+                模型内部所需的所有<strong>固定数值特征工程</strong>（例如：从原始时间网格计算日龄、有效位置掩码、行级非零计数、总和与历史覆盖率）统一封装为独立的 <code>FeatureProcessor(nn.Module)</code>，注册为模型的子模块。<br/><br/>
+                它不含可训练权重（常量表用 <code>register_buffer</code>），自动跟随模型上 GPU，由模型在 <code>forward()</code> 第一行调用。训练与上线推理共用同一份计算图，彻底消灭口径不一致！
+              </p>
+            </div>
+            <div class="info-card" style="border-top: 3px solid #6d28d9;">
+              <h4>契约 3：经过 forward &amp; 外包概率</h4>
+              <p>
+                所有生产推理必需的数值计算都必须经过模型的 <code>forward()</code>。<code>Trainer</code> 只负责设备迁移与调度，<strong>不设置任何旁路 <code>transform_batch()</code> 钩子</strong>。<br/><br/>
+                训练模型入口的 <code>forward(inputs)</code> 统一输出 <code>logits</code>；当生产环境要求直接导出概率时，在外部套一层极薄的 <code>ProbabilityWrapper(trained_model)</code>，在其 <code>forward()</code> 中调用原模型并做 <code>Sigmoid</code>。
+              </p>
+            </div>
+          </div>
+
+          <h3 id="ch3-layout">3.2 标准任务包目录模板</h3>
+          <p>
+            业务项目可安装 dlkit，或从仓库复制内层 <code>dlkit/</code> 源码目录。下面展示复制源码的布局。新建建模任务时，推荐在 <code>tasks/&lt;your_task&gt;/</code> 下建立独立 Python 包（也可以直接复制 <code>examples/sequence_binary/</code> 作为起点），每个文件只干一件事：
+          </p>
+
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>tasks/my_seq_task/ 标准文件分工</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code>code/
+├── dlkit/                          <span class="cm"># 通用框架底座（只读复用，不塞业务代码）</span>
+└── tasks/
+    └── my_seq_task/                <span class="cm"># 你的建模任务包</span>
+        ├── __init__.py
+        ├── schema.py               <span class="cm"># [Step 1] 字段常量、原始记录 Record、单条样本 Sample 数据结构</span>
+        ├── preprocessing.py        <span class="cm"># [Step 2] 单条样本 CPU 校验、稀疏解包、时间方向对齐</span>
+        ├── collate.py              <span class="cm"># [Step 3] 多条样本补齐/构造掩码 → 组装为符合生产契约的 dlkit.Batch</span>
+        ├── dataset.py              <span class="cm"># [Step 4] 文件流式读取、多 worker 分片、按 epoch 局部洗牌</span>
+        ├── data.py                 <span class="cm"># [Step 4] 继承 BaseDataModule，统一管理 train / val / test DataLoader</span>
+        ├── feature_processor.py    <span class="cm"># [Step 5] 继承 nn.Module 的固定数值派生特征计算（无训练参数）</span>
+        ├── model.py                <span class="cm"># [Step 5 &amp; 6] MeanPool 极简基线模型 + 主力深度模型 + 概率推理包装器</span>
+        ├── configs/
+        │   ├── smoke.yaml          <span class="cm"># [Step 6] CPU 少量批次快速联调冒烟配置</span>
+        │   └── main_model.yaml     <span class="cm"># [Step 6] 正式全量训练配置</span>
+        ├── train.py                <span class="cm"># [Step 6] 解析 CLI 配置 → 先建 Trainer 设种子 → 再建 Model → trainer.fit()</span>
+        └── test_train.py           <span class="cm"># [Step 7] 覆盖边界样本（空历史、真实零值、单样本批）的自动化自检单测</span></code></pre>
+          </div>
+
+          <h3 id="ch3-order">3.3 强烈推荐的 7 步模块编写顺序</h3>
+
+          <!-- SVG Diagram 3: 7-Step Coding Roadmap -->
+          <div class="diagram-box">
+            <svg viewBox="0 0 880 155" width="100%" xmlns="http://www.w3.org/2000/svg" style="min-width: 720px; display: block; margin: 0 auto;">
+              <!-- Step boxes -->
+              <rect x="10" y="24" width="108" height="84" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+              <text x="64" y="47" font-size="11" font-weight="700" text-anchor="middle" fill="#1e3a8a">Step 1</text>
+              <text x="64" y="66" font-size="11.5" font-weight="700" text-anchor="middle" fill="#0f172a">schema.py</text>
+              <text x="64" y="86" font-size="9.8" text-anchor="middle" fill="#64748b">定输入/标签契约</text>
+
+              <line x1="118" y1="66" x2="134" y2="66" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrowBlue)" />
+
+              <rect x="136" y="24" width="108" height="84" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+              <text x="190" y="47" font-size="11" font-weight="700" text-anchor="middle" fill="#1e3a8a">Step 2</text>
+              <text x="190" y="66" font-size="11" font-weight="700" text-anchor="middle" fill="#0f172a">preprocessing</text>
+              <text x="190" y="86" font-size="9.8" text-anchor="middle" fill="#64748b">单样本解析防呆</text>
+
+              <line x1="244" y1="66" x2="260" y2="66" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrowBlue)" />
+
+              <rect x="262" y="24" width="108" height="84" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" />
+              <text x="316" y="47" font-size="11" font-weight="700" text-anchor="middle" fill="#1e3a8a">Step 3</text>
+              <text x="316" y="66" font-size="11.5" font-weight="700" text-anchor="middle" fill="#0f172a">collate.py</text>
+              <text x="316" y="86" font-size="9.8" text-anchor="middle" fill="#64748b">补齐掩码组 Batch</text>
+
+              <line x1="370" y1="66" x2="386" y2="66" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrowBlue)" />
+
+              <rect x="388" y="24" width="112" height="84" rx="8" fill="#f0fdfa" stroke="#14b8a6" stroke-width="2" />
+              <text x="444" y="47" font-size="11" font-weight="700" text-anchor="middle" fill="#0f766e">Step 4 ★验收点1</text>
+              <text x="444" y="66" font-size="11" font-weight="700" text-anchor="middle" fill="#0f172a">dataset + data</text>
+              <text x="444" y="86" font-size="9.8" text-anchor="middle" fill="#0f766e">打印首个 Batch!</text>
+
+              <line x1="500" y1="66" x2="516" y2="66" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrowBlue)" />
+
+              <rect x="518" y="24" width="116" height="84" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="2" />
+              <text x="576" y="47" font-size="11" font-weight="700" text-anchor="middle" fill="#b45309">Step 5 ★先写基线</text>
+              <text x="576" y="66" font-size="11" font-weight="700" text-anchor="middle" fill="#0f172a">Feature + MeanPool</text>
+              <text x="576" y="86" font-size="9.8" text-anchor="middle" fill="#b45309">别急写复杂网络!</text>
+
+              <line x1="634" y1="66" x2="650" y2="66" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrowBlue)" />
+
+              <rect x="652" y="24" width="108" height="84" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="2" />
+              <text x="706" y="47" font-size="11" font-weight="700" text-anchor="middle" fill="#1d4ed8">Step 6 ★验收点2</text>
+              <text x="706" y="66" font-size="11" font-weight="700" text-anchor="middle" fill="#0f172a">train + YAML</text>
+              <text x="706" y="86" font-size="9.8" text-anchor="middle" fill="#1d4ed8">冒烟通后再上主模型</text>
+
+              <line x1="760" y1="66" x2="776" y2="66" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrowBlue)" />
+
+              <rect x="778" y="24" width="92" height="84" rx="8" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5" />
+              <text x="824" y="47" font-size="11" font-weight="700" text-anchor="middle" fill="#6d28d9">Step 7</text>
+              <text x="824" y="66" font-size="11" font-weight="700" text-anchor="middle" fill="#0f172a">test_train</text>
+              <text x="824" y="86" font-size="9.8" text-anchor="middle" fill="#6d28d9">5 项边界单测</text>
+
+              <text x="440" y="136" font-size="11.5" text-anchor="middle" fill="#475569">核心心法：自底向上、先数据后模型、先 MeanPool 极简基线打通闭环、最后平替复杂架构（Transformer / 深度交叉网）</text>
+            </svg>
+          </div>
+
+          <!-- STEP 1 -->
+          <div class="step-card">
+            <div class="step-head">
+              <div class="step-title-group">
+                <span class="step-pill">STEP 1</span>
+                <h4>先定数据契约（字段、形状、时间方向与缺失值语义）</h4>
+              </div>
+              <span class="step-file">schema.py</span>
+            </div>
+            <p>
+              动笔前先把<strong>“原始记录长什么样（<code>Record</code>）”</strong>、<strong>“单条解析后长什么样（<code>Sample</code>）”</strong>以及<strong>“进入模型的字典有哪些键”</strong>用类型注解写下来。尤其要在注释里钉死：序列是从早到晚还是从近到远？空历史序列是否合法？类别 ID 的 <code>0</code> 代表 padding 补位还是未知值？
+            </p>
+            <div class="code-card">
+              <div class="code-bar">
+                <span class="code-title"><span class="code-dot"></span>schema.py（基于内置 sequence_binary 示例）</span>
+                <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+              </div>
+              <pre><code><span class="kw">from</span> dataclasses <span class="kw">import</span> dataclass
+<span class="kw">from</span> typing <span class="kw">import</span> TypedDict
+<span class="kw">import</span> torch
+
+<span class="kw">class</span> <span class="cls">Record</span>(<span class="cls">TypedDict</span>):
+    values: list[float]  <span class="cm"># 按时间从早到晚排列，允许为空列表 []（代表无历史行为）</span>
+    label: int           <span class="cm"># 二分类标签：0 或 1</span>
+    weight: float        <span class="cm"># 非负有限样本权重</span>
+
+<span class="kw">@dataclass</span>(frozen=<span class="kw">True</span>)
+<span class="kw">class</span> <span class="cls">Sample</span>:
+    values: torch.Tensor <span class="cm"># CPU float32 [T]，T &gt;= 0</span>
+    label: int
+    weight: float</code></pre>
+            </div>
+          </div>
+
+          <!-- STEP 2 -->
+          <div class="step-card">
+            <div class="step-head">
+              <div class="step-title-group">
+                <span class="step-pill">STEP 2</span>
+                <h4>单样本解析与脏数据防呆拦截</h4>
+              </div>
+              <span class="step-file">preprocessing.py</span>
+            </div>
+            <p>
+              编写纯函数 <code>parse_sample(record) -> Sample</code>，<strong>只操心 1 条样本</strong>的清洗、单位/时间方向对齐和合法性校验。
+              如果模型里有 <code>nn.Embedding</code>（如星期、节假日、商户类目编码），<strong>务必在这里的 CPU 阶段校验编码范围或映射未知值</strong>——一旦越界整数溜进 GPU 的 Embedding 查表，只会报异步的 <code>CUDA error: device-side assert triggered</code>，极难定位是哪条脏样本！
+            </p>
+            <div class="code-card">
+              <div class="code-bar">
+                <span class="code-title"><span class="code-dot"></span>preprocessing.py</span>
+                <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+              </div>
+              <pre><code><span class="kw">import</span> torch
+<span class="kw">from</span> .schema <span class="kw">import</span> Record, Sample
+
+<span class="kw">def</span> <span class="fn">parse_sample</span>(record: Record) -> Sample:
+    values = torch.as_tensor(record[<span class="str">"values"</span>], dtype=torch.float32)
+    <span class="kw">if</span> values.ndim != <span class="num">1</span> <span class="kw">or not</span> torch.isfinite(values).all():
+        <span class="kw">raise</span> ValueError(<span class="str">"values 必须是一维有限数值序列（不含 NaN / Inf）"</span>)
+    <span class="kw">if</span> record[<span class="str">"label"</span>] <span class="kw">not in</span> (<span class="num">0</span>, <span class="num">1</span>):
+        <span class="kw">raise</span> ValueError(<span class="str">f"二分类 label 必须为 0 或 1，收到: {record['label']}"</span>)
+    <span class="kw">return</span> Sample(values=values, label=record[<span class="str">"label"</span>], weight=record[<span class="str">"weight"</span>])</code></pre>
+            </div>
+            <div class="verify-bar">
+              <strong>当场自检</strong>：传入 <code>{"values": [], "label": 0, "weight": 1.0}</code> 和一条含 <code>float("nan")</code> 的假字典，确认前者正常返回、后者立刻抛出清晰的中文报错。
+            </div>
+          </div>
+
+          <!-- STEP 3 -->
+          <div class="step-card">
+            <div class="step-head">
+              <div class="step-title-group">
+                <span class="step-pill">STEP 3</span>
+                <h4>组批、补齐与显式掩码构造</h4>
+              </div>
+              <span class="step-file">collate.py</span>
+            </div>
+            <p>
+              将一批样本拼成 <code>dlkit.Batch</code>。两个关键细节：
+              一是<strong>必须用显式布尔掩码 <code>mask</code> 区分“真实数值 0”与“右侧补位 0”</strong>（不要在模型里写 <code>values != 0</code> 猜掩码！）；
+              二是当整批样本全都是空历史序列（<code>max_len == 0</code>）时，用 <code>width = max(1, int(lengths.max()))</code> 保底宽度为 1（掩码全为 <code>False</code>），防止产生 0 宽空张量搞崩矩阵乘法。
+            </p>
+            <div class="code-card">
+              <div class="code-bar">
+                <span class="code-title"><span class="code-dot"></span>collate.py</span>
+                <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+              </div>
+              <pre><code><span class="kw">import</span> torch
+<span class="kw">from</span> dlkit.core <span class="kw">import</span> Batch
+<span class="kw">from</span> .preprocessing <span class="kw">import</span> parse_sample
+<span class="kw">from</span> .schema <span class="kw">import</span> Record
+
+<span class="kw">def</span> <span class="fn">collate_sequences</span>(records: list[Record]) -> Batch:
+    samples = [parse_sample(r) <span class="kw">for</span> r <span class="kw">in</span> records]
+    lengths = torch.tensor([len(s.values) <span class="kw">for</span> s <span class="kw">in</span> samples])
+    width = max(<span class="num">1</span>, int(lengths.max()))  <span class="cm"># 即使整批全为空序列，也保底 [B, 1] 形状</span>
+
+    values = torch.zeros(len(samples), width, dtype=torch.float32)
+    <span class="kw">for</span> row, sample <span class="kw">in</span> enumerate(samples):
+        values[row, :len(sample.values)] = sample.values
+
+    mask = torch.arange(width) &lt; lengths[:, <span class="kw">None</span>]  <span class="cm"># bool [B, T]，True 为有效记录（含真实零值）</span>
+    <span class="kw">return</span> Batch(
+        inputs={<span class="str">"values"</span>: values, <span class="str">"mask"</span>: mask},
+        targets=torch.tensor([s.label <span class="kw">for</span> s <span class="kw">in</span> samples], dtype=torch.float32),
+        weights=torch.tensor([s.weight <span class="kw">for</span> s <span class="kw">in</span> samples], dtype=torch.float32),
+    )</code></pre>
+            </div>
+          </div>
+
+          <!-- STEP 4 -->
+          <div class="step-card">
+            <div class="step-head">
+              <div class="step-title-group">
+                <span class="step-pill">STEP 4</span>
+                <h4>数据源读取、多进程分片洗牌与 DataModule</h4>
+              </div>
+              <span class="step-file">dataset.py + data.py</span>
+            </div>
+            <p>
+              无论底层是内存合成流还是磁盘上的多文件分片缓存，都建议注意三点：
+              ① <strong>训练/验证严格提前物理隔离</strong>（时序建模特别注意按预测锚点时间与实体切分，特征归一化统计量只在训练集拟合）；
+              ② 使用 <code>IterableDataset</code> 开启多进程 <code>num_workers &gt; 0</code> 时，必须根据 <code>get_worker_info()</code> 对样本或文件分片，否则每个 worker 会把全量数据重复读一遍！
+              ③ 实现 <code>set_epoch(epoch)</code>，让训练集每轮洗牌顺序随 <code>seed + epoch + worker_id</code> 变化，而验证集始终关闭洗牌保持稳定。
+            </p>
+            <p>从 CSV 准备训练分片时，参见 <a href="#ch3-pickle">3.4 Pickle 流式缓存工具与使用示例</a>，其中包含可运行的多 worker 读取示例。</p>
+            <div class="code-card">
+              <div class="code-bar">
+                <span class="code-title"><span class="code-dot"></span>data.py（继承 BaseDataModule）</span>
+                <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+              </div>
+              <pre><code><span class="kw">from</span> torch.utils.data <span class="kw">import</span> DataLoader
+<span class="kw">from</span> dlkit.core <span class="kw">import</span> BaseDataModule
+<span class="kw">from</span> .collate <span class="kw">import</span> collate_sequences
+<span class="kw">from</span> .dataset <span class="kw">import</span> SequenceStream
+
+<span class="kw">class</span> <span class="cls">SequenceDataModule</span>(<span class="cls">BaseDataModule</span>):
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, *, train_samples: int, val_samples: int, seed: int,
+                 batch_size: int, num_workers: int = <span class="num">0</span>, pin_memory: bool = <span class="kw">False</span>):
+        self.train_samples = train_samples  <span class="cm"># 供 Trainer 为流式数据集估算 steps_per_epoch</span>
+        self.val_samples = val_samples
+        self.seed = seed
+        self.batch_size = batch_size
+        self.num_workers = num_workers
+        self.pin_memory = pin_memory
+
+    <span class="kw">def</span> <span class="fn">setup</span>(self, stage: str | <span class="kw">None</span> = <span class="kw">None</span>) -> <span class="kw">None</span>:
+        self.train_stream = SequenceStream(self.train_samples, self.seed, train=<span class="kw">True</span>)
+        self.val_stream = SequenceStream(self.val_samples, self.seed, train=<span class="kw">False</span>)
+
+    <span class="kw">def</span> <span class="fn">get_dataloader</span>(self, train: bool) -> DataLoader:
+        <span class="kw">return</span> DataLoader(
+            self.train_stream <span class="kw">if</span> train <span class="kw">else</span> self.val_stream,
+            batch_size=self.batch_size,
+            num_workers=self.num_workers,
+            pin_memory=self.pin_memory,
+            collate_fn=collate_sequences,
+        )</code></pre>
+            </div>
+            <div class="verify-bar">
+              <strong>★ 第一道强制停顿验收点</strong>：此时一行模型代码都还没写，请立刻在交互终端实例化 <code>dm = SequenceDataModule(...); dm.setup(); b = next(iter(dm.train_dataloader()))</code>，肉眼核对 <code>b.inputs</code> 各字段的 shape、dtype、正负样本比例和权重均值是否符合业务预期！80% 的建模 Bug 都能在这一步提前消灭。
+            </div>
+          </div>
+
+          <!-- STEP 5 -->
+          <div class="step-card">
+            <div class="step-head">
+              <div class="step-title-group">
+                <span class="step-pill">STEP 5</span>
+                <h4>先写 FeatureProcessor + 极简 MeanPool 基线模型</h4>
+              </div>
+              <span class="step-file">feature_processor.py + model.py</span>
+            </div>
+            <div class="callout callout-warn" style="margin-top: 4px;">
+              <div class="callout-title">为什么强烈反对一上来就写复杂 Transformer？</div>
+              <p>
+                如果你直接写一个多层注意力网络，第一次跑出来验证集 AUC 只有 0.50 或出现 <code>NaN</code>，你根本分不清是<strong>缓存解包错位了、标签关联反了、掩码写反了，还是学习率/注意力层没调好</strong>。
+                先花 10 分钟写一个忽略时序先后、只对有效位置取均值的 <code>MeanPool</code> 极简基线：只要它能在几分钟内稳定收敛且 AUC 合理，就证明整条数据管道与 <code>FeatureProcessor</code> 100% 干净可靠，同时它也是评估复杂模型是否真正带来时序增益的黄金基准线！
+              </p>
+            </div>
+            <div class="code-card">
+              <div class="code-bar">
+                <span class="code-title"><span class="code-dot"></span>feature_processor.py &amp; model.py（极简掩码均值基线）</span>
+                <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+              </div>
+              <pre><code><span class="kw">import</span> torch
+<span class="kw">from</span> torch <span class="kw">import</span> nn
+<span class="kw">from</span> dlkit.core <span class="kw">import</span> BinaryClassificationModule
+
+<span class="kw">class</span> <span class="cls">SequenceFeatureProcessor</span>(nn.Module):
+    <span class="str">"""训练与生产推理共用的固定派生特征模块（无可训练参数，自动随模型迁移设备）。"""</span>
+    <span class="kw">def</span> <span class="fn">forward</span>(self, inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+        mask = inputs[<span class="str">"mask"</span>]                                    <span class="cm"># bool [B, T]</span>
+        valid_vals = inputs[<span class="str">"values"</span>].masked_fill(~mask, <span class="num">0.0</span>)
+        valid_cnt = mask.sum(dim=<span class="num">1</span>).float()                      <span class="cm"># [B]</span>
+        mean_val = valid_vals.sum(dim=<span class="num">1</span>) / valid_cnt.clamp_min(<span class="num">1.0</span>)
+        is_empty = (valid_cnt == <span class="num">0</span>).float()
+        summary = torch.stack([mean_val, valid_cnt.log1p(), is_empty], dim=<span class="num">-1</span>)  <span class="cm"># [B, 3]</span>
+        <span class="kw">return</span> {**inputs, <span class="str">"summary"</span>: summary}
+
+<span class="kw">class</span> <span class="cls">MeanBaselineClassifier</span>(<span class="cls">BinaryClassificationModule</span>):
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, hidden_dim: int = <span class="num">16</span>):
+        super().__init__()
+        self.save_hyperparameters()
+        self.feature_processor = SequenceFeatureProcessor()
+        self.head = nn.Sequential(
+            nn.Linear(<span class="num">3</span>, hidden_dim),
+            nn.ReLU(),
+            nn.Linear(hidden_dim, <span class="num">1</span>),
+        )
+
+    <span class="kw">def</span> <span class="fn">forward</span>(self, inputs: dict[str, torch.Tensor]) -> torch.Tensor:
+        feat = self.feature_processor(inputs)
+        <span class="cm"># 注意：必须用 .squeeze(-1) 而不是 .squeeze()！否则当尾批只有 B=1 条样本时会退化成 0D 标量报错</span>
+        <span class="kw">return</span> self.head(feat[<span class="str">"summary"</span>]).squeeze(<span class="num">-1</span>)</code></pre>
+            </div>
+          </div>
+
+          <!-- STEP 6 -->
+          <div class="step-card">
+            <div class="step-head">
+              <div class="step-title-group">
+                <span class="step-pill">STEP 6</span>
+                <h4>组装配置与训练入口：先小批冒烟，再平替复杂主模型</h4>
+              </div>
+              <span class="step-file">configs/*.yaml + train.py</span>
+            </div>
+            <p>
+              在 <code>train.py</code> 中组装 <code>DataModule</code>、<code>Trainer</code> 和 <code>Model</code>。请特别注意一个<strong>极易忽视的初始化顺序</strong>：
+              <strong>必须先执行 <code>trainer = Trainer(cfg)</code>，再实例化 <code>model = ...</code></strong>！因为 <code>Trainer.__init__</code> 内部会调用 <code>seed_everything(cfg.experiment.seed)</code>，只有在此之后创建的模型，其随机初始化权重才是完全可复现的。
+            </p>
+            <div class="code-card">
+              <div class="code-bar">
+                <span class="code-title"><span class="code-dot"></span>train.py（支持按配置名切换基线模型与复杂主模型）</span>
+                <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+              </div>
+              <pre><code><span class="kw">from</span> dlkit.config <span class="kw">import</span> parse_cli_config
+<span class="kw">from</span> dlkit.core <span class="kw">import</span> Trainer
+<span class="kw">from</span> .data <span class="kw">import</span> SequenceDataModule
+<span class="kw">from</span> .model <span class="kw">import</span> MeanBaselineClassifier, SequenceTransformerClassifier
+
+MODELS = {
+    <span class="str">"mean_baseline"</span>: MeanBaselineClassifier,
+    <span class="str">"transformer"</span>: SequenceTransformerClassifier,
+}
+
+<span class="kw">def</span> <span class="fn">main</span>(argv=<span class="kw">None</span>) -> <span class="kw">None</span>:
+    cfg, _ = parse_cli_config(argv, description=<span class="str">"序列二分类训练入口"</span>)
+    <span class="kw">if</span> cfg.model.name <span class="kw">not in</span> MODELS:
+        <span class="kw">raise</span> ValueError(<span class="str">f"未知 model.name={cfg.model.name}，可选: {list(MODELS)}"</span>)
+
+    data = SequenceDataModule(
+        train_samples=cfg.data.train_samples,
+        batch_size=cfg.data.batch_size,
+        num_workers=cfg.data.num_workers,
+        pin_memory=cfg.data.pin_memory,
+        seed=cfg.experiment.seed,
+        **cfg.data.params,
+    )
+    trainer = Trainer(cfg)  <span class="cm"># ★ 关键顺序：先初始化 Trainer 设定全局随机种子</span>
+    model = MODELS[cfg.model.name](**cfg.model.params)  <span class="cm"># ★ 再初始化模型参数</span>
+    trainer.fit(model, data)
+
+<span class="kw">if</span> __name__ == <span class="str">"__main__"</span>:
+    main()</code></pre>
+            </div>
+            <div class="verify-bar">
+              <strong>★ 第二道联调口诀</strong>：先用 <code>--override model.name=mean_baseline trainer.device=cpu trainer.max_epochs=1 data.num_workers=0</code> 在 CPU 跑通小批量冒烟并检查 <code>runs/</code> 下的日志与断点；确认无误后，只需把 <code>model.name</code> 切为 <code>transformer</code> 即可在完全相同的数据与评估契约下开启正式GPU训练！
+            </div>
+          </div>
+
+          <!-- STEP 7 -->
+          <div class="step-card">
+            <div class="step-head">
+              <div class="step-title-group">
+                <span class="step-pill">STEP 7</span>
+                <h4>补齐 5 个必写边界单测（每次改特征后 3 秒回归）</h4>
+              </div>
+              <span class="step-file">test_train.py</span>
+            </div>
+            <p>
+              不要等跑了 6 小时全量数据才在最后一个尾批崩溃。参考内置的 <code>tests/test_demo_sequence.py</code>，用临时目录和几十条合成样本写一个轻量 <code>unittest.TestCase</code>，覆盖以下 5 个高频边界：
+            </p>
+            <ol>
+              <li><strong>真实零值 vs 补位零</strong>：输入 <code>[0.0, 0.0]</code>（长度 2，均值应被有效计入）与空序列 <code>[]</code>，验证掩码 <code>[True, True]</code> 与 <code>[False]</code> 严格区分。</li>
+              <li><strong>整批全空历史</strong>：当一个 Batch 内所有样本历史都为空时，模型（尤其是含 Self-Attention 的 Transformer）输出仍为有限实数，<strong>不出现 <code>NaN</code></strong>。</li>
+              <li><strong>单样本尾批（<code>B=1</code>）</strong>：喂入只有 1 条样本的 <code>Batch</code>，确认 <code>model(batch.inputs).shape == (1,)</code> 而非 <code>()</code>。</li>
+              <li><strong>洗牌前后样本集合一致性</strong>：多 worker 分片和开启训练洗牌后，一整轮吐出的所有样本集合与不洗牌时完全一致（不重不漏）。</li>
+              <li><strong>1 轮端到端 <code>fit</code> 与 checkpoint 落盘</strong>：在 <code>tempfile.TemporaryDirectory()</code> 中跑 1 轮，断言 <code>best.pt</code> 与 <code>last.pt</code> 生成且可被 <code>trainer.validate(..., checkpoint_path=...)</code> 正常加载。</li>
+            </ol>
+          </div>
+
+          <h3 id="ch3-pickle">3.4 Pickle 流式缓存工具与使用示例</h3>
+          <h4>3.4.1 什么时候值得生成缓存？</h4>
+          <p>如果每轮训练都要拆解 CSV 中的 JSON 字段、转换数值类型，可以在首次训练前完成这些操作。先划分训练集和验证集，再分别生成缓存。生产推理依赖的数值特征工程仍放在模型的 <code>FeatureProcessor</code> 中。</p>
+          <div class="callout callout-tip">
+            <div class="callout-title">离线写一次，训练逐轮读取</div>
+            <p><strong>准备数据</strong>　CSV → 逐行解析 → 样本生成器 → <code>write_pickle</code> → 分片 .pkl 文件</p>
+            <p><strong>每轮训练</strong>　分片 .pkl 文件 → <code>read_pickle</code> → IterableDataset → 组批 → <code>Batch</code></p>
+          </div>
+
+          <h4>3.4.2 一个文件里存了什么？</h4>
+          <p>每条样本独立序列化，按写入顺序紧密排列。默认不压缩。Pickle 流没有额外的元数据行、尾标记或换行分隔符。启用 gzip 后，整个流共用一层压缩。空数据集在未压缩时为零字节，压缩后仍包含 gzip 格式信息。每次读取返回一条完整记录，样本内部的列表和元组保持原有结构。</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>函数</th><th>参数</th><th>返回值</th></tr></thead>
+            <tbody>
+              <tr><td><code>write_pickle(path, records, *, compresslevel=None)</code></td><td><code>path</code> 为新文件路径，<code>records</code> 为可迭代对象或生成器。省略 <code>compresslevel</code> 或传 <code>None</code> 写入纯 Pickle。整数 0–9 指定 gzip 级别。</td><td>成功写入的记录数 <code>int</code></td></tr>
+              <tr><td><code>read_pickle(source)</code></td><td>文件路径，或支持 <code>peek()</code> 的二进制流。按内容自动识别 gzip。传入流时从当前位置读取，由调用方关闭。</td><td>逐条返回记录的迭代器</td></tr>
+            </tbody>
+          </table></div>
+
+          <h4>3.4.3 用 write_pickle 写入样本</h4>
+          <p>下面用两个数值特征和一个二分类标签演示。每次迭代产生一条 <code>(sample_id, features, label)</code>，写入器使用 Pickle 协议 5。先创建输出目录，并使用未占用的文件名。</p>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>写入两条示例记录</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="kw">from</span> dlkit.utils <span class="kw">import</span> <span class="fn">write_pickle</span>
+
+rows = ((<span class="str">"A01"</span>, [<span class="num">0.2</span>, <span class="num">0.7</span>], <span class="num">1</span>), (<span class="str">"A02"</span>, [<span class="num">0.5</span>, <span class="num">0.1</span>], <span class="num">0</span>))
+count = <span class="fn">write_pickle</span>(<span class="str">"example.pkl"</span>, rows)
+print(count)  <span class="cm"># 2</span></code></pre>
+          </div>
+
+          <p><code>compresslevel=1</code> 优先写入速度，<code>9</code> 优先压缩率。<code>0</code> 仍有 gzip 封装，数据本身不压缩。建议用 <code>.pkl.gz</code> 标识压缩文件。文件名不会自动开启压缩，读取时无需额外参数。</p>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>可选 · gzip 写入与读回</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="kw">from</span> dlkit.utils <span class="kw">import</span> read_pickle, write_pickle
+
+path = <span class="str">"compressed.pkl.gz"</span>
+rows = [(<span class="str">"A01"</span>, <span class="num">1</span>), (<span class="str">"A02"</span>, <span class="num">0</span>)]
+count = <span class="fn">write_pickle</span>(path, rows, compresslevel=<span class="num">1</span>)
+<span class="kw">for</span> row <span class="kw">in</span> <span class="fn">read_pickle</span>(path):
+    print(row)</code></pre>
+          </div>
+
+          <h4>3.4.4 用 read_pickle 检查第一条样本</h4>
+          <p>读取上一步生成的文件。每轮训练重新调用函数即可从头迭代。检查大文件时只取需要的记录，避免用 <code>list()</code> 加载全部样本。</p>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>读取并核对记录</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="kw">from</span> dlkit.utils <span class="kw">import</span> <span class="fn">read_pickle</span>
+
+<span class="kw">for</span> sample_id, features, label <span class="kw">in</span> <span class="fn">read_pickle</span>(<span class="str">"example.pkl"</span>):
+    print(sample_id, features, label)  <span class="cm"># A01 [0.2, 0.7] 1</span>
+    <span class="kw">break</span></code></pre>
+          </div>
+
+          <h4>3.4.5 将 CSV 分片逐行转为 Pickle</h4>
+          <p>将下面的示例保存为 <code>train-000.csv</code>。<code>features</code> 是包含两个数值的 JSON 数组，CSV 双引号用于保留数组内部的逗号。</p>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>train-000.csv</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code>sample_id,features,label
+A01,<span class="str">"[0.2, 0.7]"</span>,<span class="num">1</span>
+A02,<span class="str">"[0.5, 0.1]"</span>,<span class="num">0</span></code></pre>
+          </div>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>离线转换 · 每个 CSV 对应一个 .pkl</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="kw">import</span> csv
+<span class="kw">import</span> json
+<span class="kw">from</span> pathlib <span class="kw">import</span> Path
+<span class="kw">import</span> numpy <span class="kw">as</span> np
+<span class="kw">from</span> dlkit.utils <span class="kw">import</span> <span class="fn">write_pickle</span>
+
+<span class="kw">def</span> <span class="fn">parse_csv</span>(path):
+    <span class="kw">with</span> path.open(encoding=<span class="str">"utf-8-sig"</span>, newline=<span class="str">""</span>) <span class="kw">as</span> f:
+        <span class="kw">for</span> row <span class="kw">in</span> csv.DictReader(f):
+            x = np.asarray(json.loads(row[<span class="str">"features"</span>]), dtype=np.float32)
+            y = int(row[<span class="str">"label"</span>])
+            <span class="kw">if</span> x.shape != (<span class="num">2</span>,) <span class="kw">or</span> <span class="kw">not</span> np.isfinite(x).all() <span class="kw">or</span> y <span class="kw">not</span> <span class="kw">in</span> (<span class="num">0</span>, <span class="num">1</span>):
+                <span class="kw">raise</span> ValueError(f"样本异常 {row[<span class="str">'sample_id'</span>]}")
+            <span class="kw">yield</span> row[<span class="str">"sample_id"</span>], x, y
+
+<span class="kw">for</span> path <span class="kw">in</span> sorted(Path(<span class="str">"."</span>).glob(<span class="str">"train-*.csv"</span>)):
+    count = <span class="fn">write_pickle</span>(path.with_suffix(<span class="str">".pkl"</span>), <span class="fn">parse_csv</span>(path))
+    print(path, count)</code></pre>
+          </div>
+          <p>示例输出 <code>train-000.pkl</code>。字段顺序和形状由任务定义。CSV 的表头只供解析时使用，样本中保留字符串 ID、浮点数组和整数标签。</p>
+
+          <h4>3.4.6 接入 IterableDataset 并按文件分配 worker</h4>
+          <p>下面的脚本读取上一步生成的分片。所有 worker 使用相同的文件顺序，再按编号分配互不重叠的文件。只有一个文件时使用主进程；有多个分片时，示例最多启用四个 worker。</p>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>dataset.py · 检查一轮读取总数</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="kw">from</span> pathlib <span class="kw">import</span> Path
+<span class="kw">from</span> torch.utils.data <span class="kw">import</span> <span class="cls">DataLoader</span>, <span class="cls">IterableDataset</span>, <span class="fn">get_worker_info</span>
+<span class="kw">from</span> dlkit.utils <span class="kw">import</span> <span class="fn">read_pickle</span>
+
+<span class="kw">class</span> <span class="cls">PickleStream</span>(<span class="cls">IterableDataset</span>):
+    <span class="kw">def</span> __init__(self, paths):
+        self.paths = sorted(paths)
+        <span class="kw">if</span> <span class="kw">not</span> self.paths:
+            <span class="kw">raise</span> FileNotFoundError(<span class="str">"未找到训练分片"</span>)
+
+    <span class="kw">def</span> __iter__(self):
+        worker = <span class="fn">get_worker_info</span>()
+        paths = self.paths
+        <span class="kw">if</span> worker <span class="kw">is</span> <span class="kw">not</span> <span class="kw">None</span>:
+            paths = paths[worker.id::worker.num_workers]
+        <span class="kw">for</span> path <span class="kw">in</span> paths:
+            <span class="kw">yield</span> <span class="kw">from</span> <span class="fn">read_pickle</span>(path)
+
+<span class="kw">if</span> __name__ == <span class="str">"__main__"</span>:
+    ds = <span class="cls">PickleStream</span>(Path(<span class="str">"."</span>).glob(<span class="str">"train-*.pkl"</span>))
+    n = len(ds.paths)
+    workers = min(<span class="num">4</span>, n) <span class="kw">if</span> n &gt; <span class="num">1</span> <span class="kw">else</span> <span class="num">0</span>
+    loader = <span class="cls">DataLoader</span>(ds, batch_size=<span class="num">32</span>, num_workers=workers)
+    print(sum(len(labels) <span class="kw">for</span> ids, x, labels <span class="kw">in</span> loader))</code></pre>
+          </div>
+          <p>只有示例文件时应输出 <code>2</code>。这里用 PyTorch 默认组批检查读取结果。接入 dlkit Trainer 时，按第 3.3 节 STEP 3 的约定提供 <code>collate_fn</code>，将特征、标签和 ID 分别放到 <code>Batch.inputs</code>、<code>targets</code> 和 <code>meta</code>。</p>
+
+          <h4>3.4.7 写入和读取时的注意事项</h4>
+          <div class="callout callout-warn">
+            <div class="callout-title">只读取可信来源的 Pickle 文件</div>
+            <p>反序列化可能执行代码。旧缓存若另含元数据行，需使用对应的格式读取器或先转换。仅有 gzip 压缩的纯 Pickle 流可直接读取。</p>
+          </div>
+          <ul>
+            <li><strong>避免覆盖。</strong>目标已存在时写入会抛出 <code>FileExistsError</code>。重跑时换用新目录或文件名，训练只读取已完成的分片。</li>
+            <li><strong>核对完整性。</strong>记录中途截断时读取会报错。如果恰好丢失末尾若干条完整记录，文件仍能正常读完。建议另存每个文件的写入条数，与完整遍历的结果核对。</li>
+            <li><strong>控制内存。</strong>写入用生成器，读取按需迭代。worker 数量和预取批次数都会影响内存占用。先用少量分片检查样本 ID 是否重复或遗漏。</li>
+          </ul>
+
+          <h3 id="ch3-advanced">3.5 进阶实战参考：复杂多模态日级序列与大规模分片缓存（脱敏范式）</h3>
+          <p>
+            在实际大型时序二分类项目（如用户过去 <code>T = 364</code> 天的多模态行为序列建模，包含稠密表征矩阵、多类高维稀疏计数矩阵与日历编码）中，还会遇到四个进阶工程问题。下面给出经过实战验证的通用脱敏参考模式：
+          </p>
+
+          <h4>进阶模式 A：在 <code>FeatureProcessor</code> 中正确汇总已取对数的计数特征</h4>
+          <p>
+            生产与离线缓存中的高维频次特征（如各类目点击/浏览次数）通常预先存储了 <code>x_log = log1p(raw_count)</code>。若要在 <code>FeatureProcessor</code> 中计算“当日总行为次数”，<strong>不能直接对对数值求和，更不能对投影输入二次做 <code>log1p</code></strong>，而应先用 <code>expm1</code> 还原求和后再取一次 <code>log1p</code>：
+          </p>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>tasks/behavior_seq/feature_processor.py（片段）</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="kw">class</span> <span class="cls">BehaviorFeatureProcessor</span>(nn.Module):
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, seq_len: int = <span class="num">364</span>):
+        super().__init__()
+        <span class="cm"># 固定日龄坐标注册为非持久化 buffer，自动随模型移动到 GPU 且不污染 checkpoint 权重字典</span>
+        self.register_buffer(<span class="str">"ages"</span>, torch.arange(seq_len, <span class="num">0</span>, <span class="num">-1</span>), persistent=<span class="kw">False</span>)
+
+    <span class="kw">def</span> <span class="fn">forward</span>(self, inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+        select_mask = inputs[<span class="str">"valid_day_mask"</span>]            <span class="cm"># bool [B, T]</span>
+        logged_counts = inputs[<span class="str">"cate_log_counts"</span>].float() <span class="cm"># float32 [B, T, C]，输入已是 log1p(count)</span>
+
+        nonzero_cates = (logged_counts &gt; <span class="num">0</span>).sum(dim=<span class="num">-1</span>).float()
+        raw_total = torch.expm1(logged_counts.clamp_min(<span class="num">0.0</span>)).sum(dim=<span class="num">-1</span>)
+        daily_stats = torch.stack([raw_total.log1p(), nonzero_cates.log1p()], dim=<span class="num">-1</span>)  <span class="cm"># [B, T, 2]</span>
+        ...</code></pre>
+          </div>
+
+          <h4>进阶模式 B：Transformer 安全处理“全空历史样本”与屏蔽位泄漏</h4>
+          <p>
+            真实业务数据中经常存在“没有任何历史活跃记录”的冷启动样本（整行 <code>select_mask</code> 全为 <code>False</code>）。如果把整行全被 mask 的样本直接喂给 <code>nn.TransformerEncoderLayer(..., src_key_padding_mask=~select_mask)</code>，Attention 的 Softmax 分母全为 <code>-∞</code>，会直接产出 <strong><code>NaN</code> 污染整批梯度</strong>！同时，被屏蔽的 Query 位置经过残差和 LayerNorm 偏置仍会产生非零值。推荐采用<strong>“有效样本子集过注意力 + 逐层清零 + 空样本回退可学习向量”</strong>的标准写法：
+          </p>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>tasks/behavior_seq/model.py（Transformer 防 NaN 标准模板）</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="cm"># self.empty_history = nn.Parameter(torch.zeros(d_model))</span>
+selected = feat[<span class="str">"select_mask"</span>]                                 <span class="cm"># bool [B, T]，True 代表有效时间步</span>
+active_rows = selected.any(dim=<span class="num">1</span>).nonzero(as_tuple=<span class="kw">True</span>)[<span class="num">0</span>]    <span class="cm"># 挑出至少有 1 个有效时间步的样本行号</span>
+pooled = self.empty_history.expand(selected.size(<span class="num">0</span>), <span class="num">-1</span>)       <span class="cm"># 默认用可学习空历史向量打底 [B, D]</span>
+
+<span class="kw">if</span> active_rows.numel() &gt; <span class="num">0</span>:
+    hidden = self.encode_days(feat).index_select(<span class="num">0</span>, active_rows)
+    valid = selected.index_select(<span class="num">0</span>, active_rows)
+    padding = ~valid                                           <span class="cm"># PyTorch 约定 True 表示需要屏蔽的 key</span>
+    ignore = padding.unsqueeze(<span class="num">-1</span>)
+
+    hidden = hidden.masked_fill(ignore, <span class="num">0.0</span>)
+    <span class="kw">for</span> layer <span class="kw">in</span> self.layers:
+        <span class="cm"># 每层注意力后立即把被屏蔽的 query 位置清零，防止无效位置通过残差和归一化偏置泄漏数值</span>
+        hidden = layer(hidden, src_key_padding_mask=padding).masked_fill(ignore, <span class="num">0.0</span>)
+
+    hidden = self.final_norm(hidden).masked_fill(ignore, <span class="num">0.0</span>)
+    means = hidden.float().sum(dim=<span class="num">1</span>) / valid.sum(dim=<span class="num">1</span>, keepdim=<span class="kw">True</span>)
+    pooled = pooled.index_copy(<span class="num">0</span>, active_rows, means.to(pooled.dtype))  <span class="cm"># 按原行号精准写回</span>
+
+<span class="kw">return</span> self.head(torch.cat([pooled, feat[<span class="str">"coverage"</span>]], dim=<span class="num">-1</span>)).squeeze(<span class="num">-1</span>)</code></pre>
+          </div>
+
+          <h4>进阶模式 C：大规模分片缓存的限量冒烟包装器（<code>LimitBatches</code>）</h4>
+          <p>
+            当真实训练缓存有上百个 <code>part-*.cache.gz</code> 分片、跑一轮需要数十分钟时，可以在任务包的 <code>DataModule</code> 上支持一个可选的 <code>max_batches</code> 参数：联调时用 <code>--override data.params.max_batches=8</code> 只截取开头 8 批快速走完训练+验证闭环；全量训练时设为 <code>null</code> 遍历全部文件。注意包装器要<strong>透传 <code>dataset</code>、<code>batch_size</code>、<code>num_workers</code>、<code>drop_last</code> 属性</strong>，以便 <code>Trainer</code> 继续正常同步每轮 <code>set_epoch</code> 种子和估算步数：
+          </p>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>限量截取批次包装器 &amp; 生产概率推理包装器</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="kw">from</span> itertools <span class="kw">import</span> islice
+<span class="kw">import</span> torch
+<span class="kw">from</span> torch <span class="kw">import</span> nn
+<span class="kw">from</span> dlkit.core <span class="kw">import</span> BinaryClassificationModule
+
+<span class="kw">class</span> <span class="cls">LimitBatches</span>:
+    <span class="str">"""max_batches 为正整数时仅截取前 N 批用于真实数据快速冒烟；为 None 时遍历全量。"""</span>
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, loader, max_batches: int | <span class="kw">None</span> = <span class="kw">None</span>):
+        self.loader = loader
+        self.dataset = loader.dataset          <span class="cm"># 透传供 Trainer 调用 dataset.set_epoch(epoch)</span>
+        self.batch_size = loader.batch_size
+        self.num_workers = loader.num_workers
+        self.drop_last = loader.drop_last
+        self.max_batches = max_batches
+
+    <span class="kw">def</span> <span class="fn">__iter__</span>(self):
+        <span class="kw">yield from</span> islice(self.loader, self.max_batches)
+
+
+<span class="kw">class</span> <span class="cls">ProbabilityWrapper</span>(nn.Module):
+    <span class="str">"""生产端需要直接输出 [0, 1] 违约/转化概率时的推理导出入口，100% 复用训练模型的 forward。"""</span>
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, trained_model: BinaryClassificationModule):
+        super().__init__()
+        self.model = trained_model
+
+    <span class="kw">def</span> <span class="fn">forward</span>(self, inputs: dict[str, torch.Tensor]) -> torch.Tensor:
+        <span class="kw">return</span> torch.sigmoid(self.model(inputs).float().reshape(<span class="num">-1</span>))</code></pre>
+          </div>
+        </section>
+
+        <!-- ==================== CHAPTER 4 ==================== -->
+        <section class="chapter" id="ch4">
+          <div class="chapter-header">
+            <span class="chapter-num">4</span>
+            <h2>YAML 配置速查与日常实验工作流</h2>
+          </div>
+
+          <h3 id="ch4-yaml">4.1 全景配置模板与强校验规则</h3>
+          <p>
+            <code>dlkit</code> 的配置顶层严格限定为以下 9 个配置节（出现任何拼写错误的未知顶层键会立即报错拦截）。框架内置参数写在对应节下；<strong>任务专属的自定义参数统一放在 <code>data.params</code>、<code>model.params</code> 或顶层 <code>extra</code> 字典中</strong>：
+          </p>
+
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>configs/full_reference.yaml（带默认值与取值范围注释）</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="key">experiment</span>:
+  <span class="key">name</span>: <span class="str">behavior_seq_exp</span>        <span class="cm"># 实验组名称，产物写入 {output_dir}/{name}/{run_id}/</span>
+  <span class="key">output_dir</span>: <span class="str">runs</span>              <span class="cm"># 实验产物根目录</span>
+  <span class="key">seed</span>: <span class="num">42</span>                      <span class="cm"># 全局随机种子（控制 Python / NumPy / PyTorch）</span>
+  <span class="key">deterministic</span>: <span class="kw">false</span>          <span class="cm"># true 时启用严格确定性算子（速度略降，复现性最强）</span>
+  <span class="key">run_id</span>: <span class="kw">null</span>                  <span class="cm"># null 时自动生成 YYYYMMDD_HHMMSS_seed42；重名自动追加 _1</span>
+  <span class="key">tags</span>: [<span class="str">baseline</span>, <span class="str">v1</span>]          <span class="cm"># 便于实验归档检索的标签列表</span>
+
+<span class="key">data</span>:
+  <span class="key">batch_size</span>: <span class="num">128</span>               <span class="cm"># 每微批样本数（&gt;= 1）；等效更新批大小 = batch_size * grad_accum_steps</span>
+  <span class="key">num_workers</span>: <span class="num">4</span>                <span class="cm"># DataLoader 子进程数（CPU 调试建议设为 0；多文件流最多每分片 1 个 worker）</span>
+  <span class="key">pin_memory</span>: <span class="kw">true</span>              <span class="cm"># CUDA 训练建议开启锁页内存加速搬运</span>
+  <span class="key">train_samples</span>: <span class="num">500000</span>         <span class="cm"># 无 __len__ 的流式训练集必填正整数（启用 cosine 调度时）；固定 lr 可填 null</span>
+  <span class="key">params</span>:                       <span class="cm"># ★ 透传给自定义 DataModule.__init__ 的任务专属参数</span>
+    <span class="key">train_paths</span>: <span class="str">"data/train/part-*.cache.gz"</span>
+    <span class="key">val_paths</span>: <span class="str">"data/val/part-*.cache.gz"</span>
+    <span class="key">max_batches</span>: <span class="kw">null</span>
+
+<span class="key">model</span>:
+  <span class="key">name</span>: <span class="str">transformer</span>             <span class="cm"># 供 train.py 选择或 Registry 构建的模型标识名</span>
+  <span class="key">params</span>:                       <span class="cm"># ★ 透传给自定义 Model.__init__ 的结构超参数</span>
+    <span class="key">hidden_dim</span>: <span class="num">128</span>
+    <span class="key">dropout</span>: <span class="num">0.1</span>
+
+<span class="key">optim</span>:
+  <span class="key">name</span>: <span class="str">adamw</span>                   <span class="cm"># 可选: adamw | adam | sgd</span>
+  <span class="key">lr</span>: <span class="num">3.0e-4</span>                    <span class="cm"># 基础学习率（&gt; 0）</span>
+  <span class="key">weight_decay</span>: <span class="num">1.0e-4</span>          <span class="cm"># 权重衰减（&gt;= 0）</span>
+  <span class="key">betas</span>: [<span class="num">0.9</span>, <span class="num">0.999</span>]           <span class="cm"># Adam / AdamW 动量系数（长度为 2）</span>
+  <span class="key">eps</span>: <span class="num">1.0e-8</span>
+  <span class="key">momentum</span>: <span class="num">0.9</span>                 <span class="cm"># 仅 sgd 使用</span>
+  <span class="key">no_decay_keywords</span>: [<span class="str">bias</span>, <span class="str">LayerNorm</span>, <span class="str">layer_norm</span>, <span class="str">norm</span>]  <span class="cm"># 命中关键字的参数自动设 weight_decay=0</span>
+  <span class="key">scheduler</span>:                    <span class="cm"># ★ 注意：必须是字典映射！禁用请写 {name: none} 或省略，不可写 null 或字符串</span>
+    <span class="key">name</span>: <span class="str">linear_warmup_cosine</span>  <span class="cm"># 可选: none | cosine | linear_warmup_cosine | step</span>
+    <span class="key">warmup_ratio</span>: <span class="num">0.05</span>          <span class="cm"># 预热步数占比，范围 [0.0, 1.0)</span>
+    <span class="key">min_lr_ratio</span>: <span class="num">0.01</span>          <span class="cm"># 余弦最低学习率比例，范围 [0.0, 1.0]</span>
+    <span class="key">step_size</span>: <span class="num">10</span>               <span class="cm"># 仅 step 调度器使用（按 epoch 衰减间隔，正整数）</span>
+    <span class="key">gamma</span>: <span class="num">0.1</span>                  <span class="cm"># 仅 step 调度器使用（衰减乘子）</span>
+
+<span class="key">trainer</span>:
+  <span class="key">max_epochs</span>: <span class="num">10</span>                <span class="cm"># 最大训练轮数（&gt;= 1）</span>
+  <span class="key">grad_accum_steps</span>: <span class="num">2</span>           <span class="cm"># 梯度累积微批数（&gt;= 1）</span>
+  <span class="key">grad_clip_norm</span>: <span class="num">1.0</span>           <span class="cm"># 全局梯度 L2 范数裁剪阈值（正数，或设 null 关闭裁剪）</span>
+  <span class="key">precision</span>: <span class="str">bf16</span>               <span class="cm"># 可选: fp32 | fp16 | bf16（非 CUDA 设备会自动提示并安全降级为 fp32）</span>
+  <span class="key">device</span>: <span class="str">auto</span>                  <span class="cm"># auto（优先 cuda → mps → cpu）或显式写 cpu / cuda / cuda:0</span>
+  <span class="key">val_interval_epochs</span>: <span class="num">1</span>        <span class="cm"># 每 N 个 epoch 结束验证一次（可设 null 关闭按轮验证）</span>
+  <span class="key">val_interval_steps</span>: <span class="kw">null</span>      <span class="cm"># 每 N 次优化器成功更新后验证一次（超大数据集推荐开启）</span>
+  <span class="key">val_interval_samples</span>: <span class="kw">null</span>    <span class="cm"># 每累计处理 N 条训练样本后验证一次</span>
+  <span class="key">log_every_n_steps</span>: <span class="num">50</span>         <span class="cm"># 每 N 次优化器更新打印一次训练日志</span>
+  <span class="key">enable_tensorboard</span>: <span class="kw">true</span>
+  <span class="key">resume_from</span>: <span class="kw">null</span>             <span class="cm"># 断点续训路径（必须指向完整轮次保存的 checkpoints/last.pt）</span>
+
+<span class="key">eval</span>:
+  <span class="key">metrics</span>: [<span class="str">auc</span>, <span class="str">ks</span>, <span class="str">logloss</span>, <span class="str">ap</span>]
+  <span class="key">report_unweighted</span>: <span class="kw">true</span>       <span class="cm"># 当存在自定义 weights 时，自动额外输出 val/auc_unweighted 等对照指标</span>
+  <span class="key">group_by</span>: []                  <span class="cm"># 例如填 [month, segment]，按 Batch.meta 中的键输出各分组指标</span>
+
+<span class="key">checkpoint</span>:
+  <span class="key">enabled</span>: <span class="kw">true</span>
+  <span class="key">monitor</span>: <span class="str">val/auc</span>              <span class="cm"># 选模监控指标名</span>
+  <span class="key">mode</span>: <span class="str">max</span>                     <span class="cm"># max（如 val/auc, val/ks）或 min（如 val/loss, val/logloss）</span>
+  <span class="key">tie_breaker</span>: <span class="str">val/loss</span>         <span class="cm"># 主指标打平时用次级指标决胜（可为 null）</span>
+  <span class="key">tie_breaker_mode</span>: <span class="str">min</span>
+  <span class="key">save_last</span>: <span class="kw">true</span>               <span class="cm"># 每自然跑完一整轮保存 last.pt 以支持断点续训</span>
+
+<span class="key">early_stopping</span>:
+  <span class="key">enabled</span>: <span class="kw">true</span>
+  <span class="key">monitor</span>: <span class="str">val/auc</span>
+  <span class="key">mode</span>: <span class="str">max</span>
+  <span class="key">patience</span>: <span class="num">4</span>                   <span class="cm"># 连续 4 次验证未提升超过 min_delta 则提前终止训练</span>
+  <span class="key">min_delta</span>: <span class="num">1.0e-4</span>
+
+<span class="key">extra</span>: {}                       <span class="cm"># 任意附加实验备注或脚本自定义扩展键值</span></code></pre>
+          </div>
+
+          <h3 id="ch4-recipes">4.2 日常高频实验配方（5 个分析师常用场景）</h3>
+
+          <h4>场景 1：多配置文件叠加 + CLI 点号覆写（告别复制十几个雷同 YAML）</h4>
+          <p>
+            <code>--config</code> 支持一次传多个 YAML（后者递归覆盖前者），再叠加 <code>--override</code>（支持一切合法 YAML 字面量，如列表、布尔值、<code>null</code>、科学计数法）：
+          </p>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>Terminal · 叠加配置与快速对比实验</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="cm"># 用公共数据配置 base_data.yaml + 模型配置 transformer.yaml，并在命令行临时改学习率与随机种子</span>
+python -m tasks.my_seq_task.train \
+  --config tasks/my_seq_task/configs/base_data.yaml tasks/my_seq_task/configs/transformer.yaml \
+  --override optim.lr=1e-4 experiment.seed=2027 model.params.dropout=0.2</code></pre>
+          </div>
+
+          <h4>场景 2：按月份/客群自动输出分组 AUC 与 KS（<code>Batch.meta</code> + <code>eval.group_by</code>）</h4>
+          <p>
+            数据分析师经常需要看模型在“不同放款月份（跨期稳定性）”或“新客 vs 老客”上的分群 AUC/KS，无需训练完再写离线脚本重跑推理！只需两步：
+          </p>
+          <ol>
+            <li>在 <code>collate.py</code> 构造 <code>Batch</code> 时传入 <code>meta=[{"month": r["month"], "cust_type": r["cust_type"]} for r in records]</code>；</li>
+            <li>在 YAML 中配置 <code>eval.group_by: [month, cust_type]</code>。每次验证时，<code>metrics.csv</code> 和日志中会自动产出形如 <code>val/group:month=202610/auc</code>、<code>val/group:cust_type=new/ks</code> 的全部分组指标！</li>
+          </ol>
+
+          <h4>场景 3：样本权重（<code>sample_weight</code>）实验与等权对照</h4>
+          <ul>
+            <li><strong>开启加权</strong>：<code>collate.py</code> 向 <code>Batch.weights</code> 填入每条样本的非负权重张量，保持 <code>eval.report_unweighted: true</code>。此时训练损失和主指标 <code>val/auc</code>、<code>val/ks</code> 均为加权口径（用于选模与早停），同时自动额外汇报 <code>val/auc_unweighted</code> 等未加权指标供业务报表对照。</li>
+            <li><strong>一键切换等权基线对比</strong>：在任务 DataModule 中提供一个布尔开关（如 <code>use_sample_weights: false</code>，在产出 <code>Batch</code> 时把 <code>batch.weights = None</code>），即可用 <code>--override data.params.use_sample_weights=false</code> 做严格控制变量的加权 vs 等权消融实验。</li>
+          </ul>
+
+          <h4>场景 4：超大数据集开启“轮内按步/按样本数验证”</h4>
+          <p>
+            如果单轮有上千万样本，不必苦等整轮跑完才看第一次验证集表现：在 YAML 中设置 <code>trainer.val_interval_steps: 1000</code>（每 1000 次优化器更新验证一次）或 <code>trainer.val_interval_samples: 500000</code>。框架会自动处理“轮末与尾批同时到达验证阈值”的去重，绝不重复跑两次验证。
+          </p>
+
+          <h4>场景 5：长任务中断后的断点续训（<code>--resume</code>）</h4>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>Terminal · 从上一轮结束的 last.pt 续训</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code>python -m tasks.my_seq_task.train \
+  --config runs/behavior_seq_exp/20261225_180000_seed42/resolved_config.yaml \
+  --resume runs/behavior_seq_exp/20261225_180000_seed42/checkpoints/last.pt</code></pre>
+          </div>
+          <div class="callout callout-info">
+            <div class="callout-title">为什么续训只能传 last.pt 而不能传 best.pt？</div>
+            <p>
+              <code>last.pt</code> 仅在某一轮<strong>自然完整遍历完所有批次并处理完尾批（<code>epoch_complete=True</code>）</strong>时更新，完整保存了优化器状态、学习率调度器进度、GradScaler、早停耐心计数以及随机数发生器状态，续训会精准从下一轮开头衔接。
+              而 <code>best.pt</code> 可能诞生于轮中按步触发的某次验证，无法在流式文件中定位中途偏移，因此<strong><code>best.pt</code> 专用于选模、<code>trainer.validate()</code> 和 <code>trainer.predict()</code></strong>。
+            </p>
+          </div>
+        </section>
+
+        <!-- ==================== CHAPTER 5 ==================== -->
+        <section class="chapter" id="ch5">
+          <div class="chapter-header">
+            <span class="chapter-num">5</span>
+            <h2>评估指标与加权数学口径</h2>
+          </div>
+          <p>
+            当分析师需要将 <code>dlkit</code> 输出的损失或指标与离线 Python / SQL 风控监控报表逐位对齐时，请以本章列出的精确数学定义为准。
+          </p>
+
+          <h3 id="ch5-loss">5.1 样本加权损失与跨微批精确梯度累积口径</h3>
+          <p>
+            设单个微批有 <i>B</i> 条样本，模型输出未激活实数 <i>z<sub>i</sub></i>（logit），真实标签 <i>y<sub>i</sub></i> ∈ {0, 1}，样本权重 <i>w<sub>i</sub></i> ≥ 0（当 <code>Batch.weights</code> 为 <code>None</code> 时等价于 <i>w<sub>i</sub></i> ≡ 1）。单样本二元交叉熵损失 <i>ℓ<sub>i</sub></i> 与微批加权损失 <i>L</i><sub>micro</sub> 为：
+          </p>
+          <div class="formula-box">
+            ℓ<sub>i</sub> = max(z<sub>i</sub>, 0) − z<sub>i</sub> · y<sub>i</sub> + ln(1 + exp(−|z<sub>i</sub>|)) &nbsp;&nbsp;&nbsp;&nbsp;（float32 数值稳定版 BCEWithLogits）<br/>
+            W<sub>micro</sub> = ∑<sub>i=1..B</sub> w<sub>i</sub> , &nbsp;&nbsp;&nbsp;L<sub>micro</sub> = (∑<sub>i=1..B</sub> w<sub>i</sub> · ℓ<sub>i</sub>) / max(W<sub>micro</sub>, 1e-12)
+          </div>
+          <p>
+            <strong>跨微批梯度累积的精确等价性</strong>：在常见的简易脚本中，梯度累积往往写成 <code>(loss / grad_accum_steps).backward()</code>，这会导致两个严重偏差：① 不同微批的样本权重和不同，直接按微批个数平均会扭曲样本权重；② 每轮末尾不足 <code>grad_accum_steps</code> 个微批的尾批梯度会被缩小或被迫丢弃（<code>drop_last=True</code>）。<br/>
+            <code>dlkit.Trainer</code> 在底层反传时对每个微批反传 <code>L_micro * W_micro</code>（即该微批的加权损失总和 ∑ <i>w<sub>i</sub>ℓ<sub>i</sub></i>），在累积窗口结束（含不足窗口的尾批）更新参数前，统一将所有参数梯度除以整个累积窗口的真实有效权重总和 <i>W</i><sub>window</sub> = ∑<sub>micro</sub> <i>W</i><sub>micro</sub>：
+          </p>
+          <div class="formula-box">
+            ∇<sub>θ</sub> L<sub>window</sub> = [ ∑<sub>m ∈ window</sub> ∑<sub>i ∈ batch_m</sub> w<sub>m,i</sub> · ∇<sub>θ</sub> ℓ<sub>m,i</sub> ] / max(W<sub>window</sub>, 1e-12)
+          </div>
+          <p>
+            这一设计保证了<strong>无论微批如何切分、尾批剩几条样本，累积更新方向与把整个窗口拼成一个大 Batch 做一次前向反向在数学上 100% 等价</strong>；当极端情况下整个窗口样本权重全为 0（<i>W</i><sub>window</sub> = 0）时，自动清空梯度跳过更新并记入 <code>skipped_steps</code>，绝不产生除零异常。
+          </p>
+
+          <h3 id="ch5-metrics">5.2 四大二分类指标定义（<code>dlkit.metrics</code>）</h3>
+          <p>
+            验证与测试阶段，模型输出的 logits 先经 <i>p̂<sub>i</sub></i> = σ(<i>z<sub>i</sub></i>) = 1 / (1 + exp(−<i>z<sub>i</sub></i>)) 转为预测正类（如违约/坏账/转化）概率，整轮汇总全部有效样本（自动过滤 <i>w<sub>i</sub></i> = 0 的零权重样本）后由纯 NumPy 计算：
+          </p>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>配置名称</th>
+                  <th>日志键名示例</th>
+                  <th>精确计算口径与边界行为</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>auc</code></td>
+                  <td><code>val/auc</code></td>
+                  <td>
+                    <strong>加权 ROC-AUC</strong>：约定预测分数越大代表正类（<i>y</i> = 1）概率越高。对于分数完全并列（tie）的样本组，严格采用梯形法则（中位秩 trapezoidal ROC）积分计算面积，与 <code>sklearn.metrics.roc_auc_score(..., sample_weight=w)</code> 对拍一致。若验证集中只含单一类别（正类总权重为 0 或负类总权重为 0），安全返回 <code>NaN</code> 而不中断程序。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>ks</code></td>
+                  <td><code>val/ks</code></td>
+                  <td>
+                    <strong>加权 Kolmogorov-Smirnov 统计量</strong>：按预测分数从高到低排序，计算 max<sub><i>t</i></sub> (TPR<sub><i>w</i></sub>(<i>t</i>) − FPR<sub><i>w</i></sub>(<i>t</i>))（单向差值，取值范围 <code>[0, 1]</code>）。<br/>
+                    <strong>重要约定</strong>：<code>dlkit</code> <strong>不会取绝对值或自动翻转分数方向</strong>！如果你的标签把正负类弄反了导致预测分数越低正例越多，KS 会接近 0（同时 AUC &lt; 0.5），第一时间帮你暴露标签方向错误。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>ap</code></td>
+                  <td><code>val/ap</code></td>
+                  <td>
+                    <strong>加权 Average Precision（PR 曲线下面积）</strong>：过滤零权重样本后按分数降序排列，在每个不同分数阈值处以召回率增量 ΔRecall<sub><i>k</i></sub> 为权重对精确率 Precision<sub><i>k</i></sub> 加权求和：∑<sub><i>k</i></sub> (R<sub><i>k</i></sub> − R<sub><i>k</i>−1</sub>) · P<sub><i>k</i></sub>。正样本稀少（高度类别不平衡）时比 AUC 更敏感。无有效正例时返回 <code>NaN</code>。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>logloss</code></td>
+                  <td><code>val/logloss</code></td>
+                  <td>
+                    <strong>加权概率对数损失</strong>：先将预测概率 <i>p̂<sub>i</sub></i> 裁剪至 <code>[1e-7, 1 - 1e-7]</code> 防止 <code>log(0)</code> 溢出，再按样本权重计算 −∑ <i>w<sub>i</sub></i> [<i>y<sub>i</sub></i> ln <i>p̂<sub>i</sub></i> + (1 − <i>y<sub>i</sub></i>) ln(1 − <i>p̂<sub>i</sub></i>)] / ∑ <i>w<sub>i</sub></i>。注意日志中还会有一个 <code>val/loss</code>，后者由模型 <code>compute_loss</code> 直接基于 logits 计算（若设置了 <code>pos_weight</code>，<code>val/loss</code> 含 <code>pos_weight</code> 而 <code>val/logloss</code> 为纯概率交叉熵）。
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- ==================== CHAPTER 6 ==================== -->
+        <section class="chapter" id="ch6">
+          <div class="chapter-header">
+            <span class="chapter-num">6</span>
+            <h2>常见报错与防坑 Checklist</h2>
+          </div>
+
+          <h3 id="ch6-pitfalls">6.1 数据分析师高频踩坑速查表</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>现象 / 报错信息</th>
+                  <th>根因分析</th>
+                  <th>标准修复方案</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>训练到每轮最后一个 Batch 突然报维度不匹配（0D 标量 vs 1D 张量）</td>
+                  <td>模型 <code>forward</code> 结尾写了无参数的 <code>out.squeeze()</code>，当尾批恰好只剩 <code>B=1</code> 条样本时，把形状 <code>[1, 1]</code> 压成了 0 维标量 <code>[]</code>。</td>
+                  <td>永远显式指定最后一维：写成 <strong><code>out.squeeze(-1)</code></strong>（保持形状为 <code>[1]</code>）。</td>
+                </tr>
+                <tr>
+                  <td>Loss 降不下去（卡在 0.5~0.69 附近），预测分数区间异常收窄</td>
+                  <td>在继承 <code>BinaryClassificationModule</code> 的模型 <code>forward()</code> 里多写了一次 <code>torch.sigmoid(...)</code>，导致基类算 <code>BCEWithLogitsLoss</code> 时被二次激活！</td>
+                  <td>删掉训练模型 <code>forward()</code> 里的 <code>sigmoid</code>，直接返回实数 <code>logits</code>。</td>
+                </tr>
+                <tr>
+                  <td>混入空历史样本后，某一步训练 Loss 和全网权重突然变成 <code>NaN</code></td>
+                  <td>把整行 <code>mask</code> 全为 <code>False</code> 的样本直接送入了 PyTorch 的 <code>MultiheadAttention</code> / <code>TransformerEncoderLayer</code>，或者求均值时除以了 <code>mask.sum(dim=1)</code>（分母为 0）。</td>
+                  <td>① 均值池化分母统一加 <code>.clamp_min(1)</code>；② 注意力层只送入 <code>mask.any(dim=1)</code> 的非空行，空行回退到可学习的 <code>empty_history</code> 向量（见 3.5 节模板）。</td>
+                </tr>
+                <tr>
+                  <td>启动时报错：无法使用 <code>cosine</code> / <code>linear_warmup_cosine</code> 调度器，<code>total_steps</code> 为 None</td>
+                  <td>训练集是流式 <code>IterableDataset</code>（无 <code>__len__</code>），框架不知道一轮有多少步，无法计算余弦退火周期。</td>
+                  <td>在 YAML 中填写分片前的每轮训练总样本数 <code>data.train_samples: &lt;正整数&gt;</code>（联调阶段也可以先用 <code>optim.scheduler: {name: none}</code> 固定学习率）。</td>
+                </tr>
+                <tr>
+                  <td>配置报错：<code>optim.scheduler 必须是映射</code> 或 <code>YAML 配置中存在未识别的顶层字段</code></td>
+                  <td>在 YAML 里把调度器写成了字符串 <code>scheduler: cosine</code> 或 <code>scheduler: null</code>，或者在顶层自己加了未声明的业务字段。</td>
+                  <td>调度器必须写成字典 <code>scheduler: {name: cosine}</code>（禁用写 <code>{name: none}</code>）；自定义业务参数放进 <code>data.params</code>、<code>model.params</code> 或 <code>extra</code>。</td>
+                </tr>
+                <tr>
+                  <td><code>--resume .../best.pt</code> 报错：<code>续训需要完整 Epoch 结束时保存的 last.pt</code></td>
+                  <td><code>best.pt</code> 用于离线选模与推理，不带完整轮次结束边界保障。</td>
+                  <td>续训一律传同目录下的 <code>checkpoints/last.pt</code>；仅加载最佳权重做评估请调用 <code>trainer.validate(model, dm, checkpoint_path=".../best.pt")</code>。</td>
+                </tr>
+                <tr>
+                  <td>开启 <code>num_workers: 4</code> 后，每轮读取的训练样本数翻了 4 倍！</td>
+                  <td>自定义 <code>IterableDataset.__iter__</code> 没有读取 <code>torch.utils.data.get_worker_info()</code> 做分片，4 个子进程各自全量读了一遍。</td>
+                  <td>在 <code>__iter__</code> 中按 <code>worker.id</code> 和 <code>worker.num_workers</code> 对文件列表或样本索引做轮询分片（<code>files[worker.id::worker.num_workers]</code>）。</td>
+                </tr>
+                <tr>
+                  <td>完全相同的 YAML 跑两次，初始步 Loss 微小不一致</td>
+                  <td>在 <code>train.py</code> 里先实例化了 <code>model = MyModel(...)</code>，后调用 <code>trainer = Trainer(cfg)</code>，模型权重在设种子之前就已经随机生成了。</td>
+                  <td>严格保持 <code>trainer = Trainer(cfg)</code> 在 <code>model = MyModel(...)</code> 之前执行。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3 id="ch6-checklist">6.2 新任务提测与上线前自检清单（可点击勾选）</h3>
+          <p>每完成一个新二分类建模任务准备跑全量训练或交付上线前，建议逐条勾选确认：</p>
+
+          <ul class="checklist" id="checklist">
+            <li onclick="toggleCheck(this, event)">
+              <input type="checkbox" onclick="event.stopPropagation(); toggleCheck(this.parentElement, event)" />
+              <div><strong>时间防穿越与物理隔离</strong>：训练集与验证集已在数据源头物理隔离；所有输入特征在业务预测锚点时刻均已可获得；任何全局统计量（如均值/分位数/词表）仅在训练集上拟合。</div>
+            </li>
+            <li onclick="toggleCheck(this, event)">
+              <input type="checkbox" onclick="event.stopPropagation(); toggleCheck(this.parentElement, event)" />
+              <div><strong>生产输入契约一致</strong>：<code>Batch.inputs</code> 的键名、形状、dtype 和数值对数口径与线上推理服务完全一致；所有派生统计特征均已放入模型内的 <code>FeatureProcessor(nn.Module)</code>。</div>
+            </li>
+            <li onclick="toggleCheck(this, event)">
+              <input type="checkbox" onclick="event.stopPropagation(); toggleCheck(this.parentElement, event)" />
+              <div><strong>真实零值与空历史安全</strong>：使用显式 <code>mask</code> 区分真实零值与补位零；单独喂入“全空历史样本”和“单样本批次（<code>B=1</code>）”时输出形状为 <code>[B]</code> 且无 <code>NaN</code>。</div>
+            </li>
+            <li onclick="toggleCheck(this, event)">
+              <input type="checkbox" onclick="event.stopPropagation(); toggleCheck(this.parentElement, event)" />
+              <div><strong>Logits vs Sigmoid 口径清晰</strong>：训练模型的 <code>forward()</code> 输出未激活 <code>logits</code>；需要导出概率时使用外部 <code>ProbabilityWrapper(model).eval()</code>。</div>
+            </li>
+            <li onclick="toggleCheck(this, event)">
+              <input type="checkbox" onclick="event.stopPropagation(); toggleCheck(this.parentElement, event)" />
+              <div><strong>MeanPool 基线先行对照</strong>：已先跑通 <code>MeanPool</code> 极简基线确认数据流、标签方向（KS &gt; 0，AUC &gt; 0.5）与样本权重正常，复杂模型在相同验证集上显著优于该基线。</div>
+            </li>
+            <li onclick="toggleCheck(this, event)">
+              <input type="checkbox" onclick="event.stopPropagation(); toggleCheck(this.parentElement, event)" />
+              <div><strong>随机种子与多进程分片正确</strong>：<code>train.py</code> 中 <code>Trainer(cfg)</code> 先于模型初始化；多进程 <code>num_workers &gt; 0</code> 下样本总数与单进程一致，且流式数据集已实现 <code>set_epoch</code>。</div>
+            </li>
+            <li onclick="toggleCheck(this, event)">
+              <input type="checkbox" onclick="event.stopPropagation(); toggleCheck(this.parentElement, event)" />
+              <div><strong>代码与实验卫生</strong>：<code>git status --short -uall</code> 已确认新增配置与测试受版本管理，未将原始业务数据、大体积缓存、<code>runs/</code> 日志或 <code>.pt</code> 权重文件混入代码仓库。</div>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    // Copy code button handler
+    function copyCode(btn) {
+      const pre = btn.closest('.code-card').querySelector('pre');
+      const text = pre ? pre.innerText : '';
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(() => flashCopied(btn));
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        flashCopied(btn);
+      }
+    }
+
+    function flashCopied(btn) {
+      const orig = btn.textContent;
+      btn.textContent = '已复制 ✓';
+      btn.style.borderColor = '#4ade80';
+      btn.style.color = '#86efac';
+      setTimeout(() => {
+        btn.textContent = orig;
+        btn.style.borderColor = '';
+        btn.style.color = '';
+      }, 1600);
+    }
+
+    // Checklist interactive toggle
+    function toggleCheck(li, evt) {
+      const cb = li.querySelector('input[type="checkbox"]');
+      if (evt && evt.target !== cb) {
+        cb.checked = !cb.checked;
+      }
+      li.classList.toggle('checked', cb.checked);
+    }
+
+    // Sidebar directory search filter
+    function filterNav(query) {
+      const q = (query || '').trim().toLowerCase();
+      const groups = document.querySelectorAll('#navTree .nav-group');
+      groups.forEach(group => {
+        const chapter = group.querySelector('.nav-chapter');
+        const subs = group.querySelectorAll('.nav-sub a');
+        const chapterMatch = chapter.textContent.toLowerCase().includes(q);
+        let anySubMatch = false;
+        subs.forEach(a => {
+          const match = !q || chapterMatch || a.textContent.toLowerCase().includes(q);
+          a.style.display = match ? '' : 'none';
+          if (a.textContent.toLowerCase().includes(q)) anySubMatch = true;
+        });
+        group.style.display = (!q || chapterMatch || anySubMatch) ? '' : 'none';
+      });
+    }
+
+    // ScrollSpy active highlight
+    const navLinks = Array.from(document.querySelectorAll('#navTree a[href^="#"]'));
+    const targets = navLinks
+      .map(link => document.querySelector(link.getAttribute('href')))
+      .filter(Boolean);
+
+    function onScroll() {
+      const scrollPos = window.scrollY + 120;
+      let currentId = targets.length ? targets[0].id : '';
+      for (const el of targets) {
+        if (el.offsetTop <= scrollPos) {
+          currentId = el.id;
+        }
+      }
+      navLinks.forEach(link => {
+        link.classList.toggle('active', link.getAttribute('href') === '#' + currentId);
+      });
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+
+    // Close sidebar on mobile after clicking a link
+    navLinks.forEach(link => {
+      link.addEventListener('click', () => {
+        document.getElementById('sidebar').classList.remove('open');
+      });
+    });
+  </script>
+</body>
+</html>

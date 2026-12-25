@@ -4,11 +4,11 @@
 
 ## 运行第一个任务
 
-使用 Python 3.12、PyTorch、NumPy 和 PyYAML。仓库目录名应为 `dlkit`。在仓库的**上一级目录**执行以下命令，确保 Python 可以导入本地包。
+使用 Python 3.12、PyTorch、NumPy 和 PyYAML。在包含 `pyproject.toml` 的仓库根目录执行以下命令。环境准备见[项目首页](../README.md)。
 
 ```sh
-python -m dlkit.demo.sequence_binary.train --config dlkit/demo/sequence_binary/configs/base.yaml
-python -m unittest discover -s dlkit/tests -p "test_demo_sequence.py" -v
+python -m examples.sequence_binary.train --config examples/sequence_binary/configs/base.yaml
+python -m unittest discover -s tests -p "test_demo_sequence.py" -v
 ```
 
 [默认配置](sequence_binary/configs/base.yaml) 在 CPU 上运行一轮。65 条训练样本按每批 16 条分成 5 批，每 2 批更新一次，最后 1 批单独更新。日志应显示 3 次更新，随后用 32 条样本验证。检查 `runs/sequence_binary/<运行目录>/checkpoints/` 下的 `best.pt` 和 `last.pt`。

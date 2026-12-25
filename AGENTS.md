@@ -2,17 +2,17 @@
 
 本地 Python 开发、训练和测试统一使用 Conda 环境 `fico`（Python 3.12）。若环境或依赖缺失，报告缺失项，不自动切换环境或遍历其他解释器。
 
-在 `dlkit/` 的上一级目录（A41 项目中的 `code/`）运行测试，以便导入本地源码。
+在含 `pyproject.toml` 的仓库根目录运行测试。框架源码在 `dlkit/`，可运行示例在 `examples/`，离线指南在 `docs/使用指南.html`。
 
 ```sh
 conda activate fico
-python -m unittest discover -s dlkit/tests
+python -m unittest discover -s tests
 ```
 
 本机 PowerShell 未初始化 Conda 时，可在同一目录直接运行以下命令。
 
 ```powershell
-& "$HOME\.conda\envs\fico\python.exe" -m unittest discover -s dlkit/tests
+& "$HOME\.conda\envs\fico\python.exe" -m unittest discover -s tests
 ```
 
 ## 训练与生产输入规则

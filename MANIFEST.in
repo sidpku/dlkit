@@ -1,0 +1,4 @@
+include docs/使用指南.html
+include examples/README.md
+recursive-include examples *.py *.yaml
+recursive-include tests *.py

@@ -4,10 +4,10 @@ from tempfile import TemporaryDirectory
 
 import torch
 
-from dlkit.demo.sequence_binary.collate import collate_sequences
-from dlkit.demo.sequence_binary.dataset import SequenceStream
-from dlkit.demo.sequence_binary.model import MeanClassifier
-from dlkit.demo.sequence_binary.train import main
+from examples.sequence_binary.collate import collate_sequences
+from examples.sequence_binary.dataset import SequenceStream
+from examples.sequence_binary.model import MeanClassifier
+from examples.sequence_binary.train import main
 
 
 class SequenceDemoTests(unittest.TestCase):
@@ -40,7 +40,7 @@ class SequenceDemoTests(unittest.TestCase):
         self.assertEqual(second, list(stream))
 
     def test_train_from_yaml(self):
-        config = Path(__file__).resolve().parents[1] / "demo/sequence_binary/configs/base.yaml"
+        config = Path(__file__).resolve().parents[1] / "examples/sequence_binary/configs/base.yaml"
         with TemporaryDirectory() as output:
             main(["--config", str(config), "--override", f"experiment.output_dir={output}"])
             checkpoints, = Path(output).glob("sequence_binary/*/checkpoints")
