@@ -16,10 +16,13 @@ from dlkit.utils.seed import (
     seed_worker,
     set_rng_state,
 )
+from dlkit.utils.sparse import dense_to_sparse, sparse_to_dense
 
 __all__ = [
     "ExperimentRun",
     "Registry",
+    "dense_to_sparse",
+    "sparse_to_dense",
     "read_pickle",
     "write_pickle",
     "collect_env_info",

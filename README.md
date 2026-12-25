@@ -29,6 +29,31 @@ from dlkit.utils import read_pickle, write_pickle
 - **直接复制源码**　将内层 [dlkit/](dlkit/) 复制到业务项目中，与 `tasks/` 并排放置。从业务项目根目录启动训练。运行环境仍需安装上述运行时依赖。
 - **创建新任务**　复制 [examples/sequence_binary/](examples/sequence_binary/) 到自己的任务包，按[示例说明](examples/README.md)替换数据解析、组批与模型。示例和文档随源码仓库提供，安装的 wheel 只包含框架。
 
+## 二维矩阵与稀疏字典互转
+
+```python
+import numpy as np
+from dlkit.utils import dense_to_sparse, sparse_to_dense
+
+x = np.array([[0, 3, 2], [0, 0, 0]], dtype=np.float32)
+coo = dense_to_sparse(x)
+np.testing.assert_array_equal(sparse_to_dense(coo), x)
+
+for mode in ("csr", "csc"):
+    compressed = dense_to_sparse(x, mode=mode)
+    np.testing.assert_array_equal(sparse_to_dense(compressed, mode=mode), x)
+```
+
+两个函数默认使用 COO，模式名不区分大小写。稀疏字典包含原矩阵的 `shape` 元组和以下一维 NumPy 数组。
+
+| 模式 | 字段 | 含义 |
+| --- | --- | --- |
+| COO | `row`、`column`、`value` | 行号、列号、值 |
+| CSR | `indptr`、`indices`、`data` | 行指针、列号、值 |
+| CSC | `indptr`、`indices`、`data` | 列指针、行号、值 |
+
+索引从 0 开始。转换时仅存非零元素，保留值的 dtype 和空行、空列的位置。还原时也可传入列表，值类型由 NumPy 推断。越界、重复坐标和无效指针会触发 `ValueError`。CSR 和 CSC 字段相同，保存时请同时记录模式，还原时传入相同的 `mode`。
+
 ## 导航
 
 | 位置 | 内容 |
@@ -38,7 +63,7 @@ from dlkit.utils import read_pickle, write_pickle
 | [dlkit/metrics/](dlkit/metrics/) | 加权 AUC、KS、AP 和 LogLoss |
 | [dlkit/optim/](dlkit/optim/) | 优化器与学习率调度 |
 | [dlkit/callbacks/](dlkit/callbacks/) | 日志、早停、检查点 |
-| [dlkit/utils/](dlkit/utils/) | Pickle 流式读写、随机种子和实验目录 |
+| [dlkit/utils/](dlkit/utils/) | 稀疏矩阵转换、Pickle 流式读写、随机种子和实验目录 |
 | [docs/使用指南.html](docs/使用指南.html) | 用浏览器打开本地文件，按章节查阅任务开发、缓存、配置与评估示例 |
 | [tests/](tests/) | 框架测试与示例端到端测试 |
 
