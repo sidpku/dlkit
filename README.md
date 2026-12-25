@@ -54,6 +54,28 @@ for mode in ("csr", "csc"):
 
 索引从 0 开始。转换时仅存非零元素，保留值的 dtype 和空行、空列的位置。还原时也可传入列表，值类型由 NumPy 推断。越界、重复坐标和无效指针会触发 `ValueError`。CSR 和 CSC 字段相同，保存时请同时记录模式，还原时传入相同的 `mode`。
 
+### 批量还原的可选加速
+
+默认使用 NumPy。反复还原同类型矩阵时，可执行 `python -m pip install ".[sparse]"` 安装 Numba，然后显式指定后端。
+
+```python
+csr = dense_to_sparse(x, mode="csr")
+restored = sparse_to_dense(csr, mode="csr", backend="numba")
+```
+
+Numba 在首次使用时加载并编译，短任务可直接用默认后端。加速路径要求两组索引同为 int32 或同为 int64，值为 float32、float64、int32 或 int64。COO 按行、列排序，CSR 和 CSC 的每段索引升序。`dense_to_sparse` 生成的索引满足排序要求。乱序或其他类型由 NumPy 处理，两条路径都会检查重复坐标和边界。
+
+### 复现基准
+
+在仓库根目录使用装有 SciPy 的环境运行 [基准脚本](tests/benchmark_sparse.py)。第二条命令还需要 Numba。输出目录必须是新目录。
+
+```sh
+python tests/benchmark_sparse.py outputs/numpy
+python tests/benchmark_sparse.py outputs/numba --backend numba
+```
+
+脚本先校验合成样本的索引、值和还原结果，再测预热后的单次耗时和分配峰值。输出包含环境信息、逐轮耗时和汇总 CSV。还原分别比较预建的 SciPy 对象和从同一字典构造 SciPy 对象再还原两种情况。峰值只含 tracemalloc 可追踪的新增分配，不含输入及进程常驻内存。
+
 ## 导航
 
 | 位置 | 内容 |

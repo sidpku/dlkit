@@ -12,6 +12,7 @@ dependencies = ["torch", "numpy", "PyYAML"]
 
 [project.optional-dependencies]
 tensorboard = ["tensorboard"]
+sparse = ["numba"]
 
 [tool.setuptools]
 package-dir = {"" = "."}

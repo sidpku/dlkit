@@ -101,8 +101,11 @@ def compare(case, jobs, rng, timings):
     return row
 
 
-def benchmark(matrices, mode, rng, timings):
+def benchmark(matrices, mode, rng, timings, backend):
     cls = FORMATS[mode]
+    def restore(record):
+        return kit.sparse_to_dense(record, mode, backend=backend)
+
     records = [kit.dense_to_sparse(x, mode) for x in matrices]
     objects = [cls(x) for x in matrices]
     fields = (("row", "row"), ("column", "col"), ("value", "data")) if mode == "coo" else (
@@ -111,7 +114,7 @@ def benchmark(matrices, mode, rng, timings):
         assert record["shape"] == obj.shape == x.shape
         for key, attr in fields:
             np.testing.assert_array_equal(record[key], getattr(obj, attr), strict=True)
-        for restored in (kit.sparse_to_dense(record, mode), obj.toarray(), wrap(record, mode, cls).toarray()):
+        for restored in (restore(record), obj.toarray(), wrap(record, mode, cls).toarray()):
             np.testing.assert_array_equal(restored, x, strict=True)
     nnz = int(np.count_nonzero(x))
     case = dict(rows=x.shape[0], cols=x.shape[1], dtype=x.dtype.name,
@@ -119,9 +122,9 @@ def benchmark(matrices, mode, rng, timings):
     directions = {
         "dense_to_sparse": dict(dlkit=(lambda a: kit.dense_to_sparse(a, mode), matrices),
                                 scipy=(cls, matrices)),
-        "sparse_to_dense": dict(dlkit=(lambda a: kit.sparse_to_dense(a, mode), records),
+        "sparse_to_dense": dict(dlkit=(restore, records),
                                 scipy=(lambda a: a.toarray(), objects)),
-        "dict_to_dense": dict(dlkit=(lambda a: kit.sparse_to_dense(a, mode), records),
+        "dict_to_dense": dict(dlkit=(restore, records),
                               scipy=(lambda a: wrap(a, mode, cls).toarray(), records)),
     }
     for direction, jobs in directions.items():
@@ -138,12 +141,19 @@ def write_csv(path, rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path, help="新建结果目录")
-    out = parser.parse_args().out
+    parser.add_argument("--backend", choices=("numpy", "numba"), default="numpy")
+    args = parser.parse_args()
+    out = args.out
     out.mkdir(parents=True, exist_ok=False)
     metadata = dict(started=datetime.now().astimezone().isoformat(), python=platform.python_version(),
                     platform=platform.platform(), numpy=np.__version__, scipy=scipy.__version__,
                     sparse_sha256=hashlib.sha256(Path(kit.__file__).read_bytes()).hexdigest(),
-                    seed=SEED, rounds=ROUNDS, pool=POOL, memory_runs=MEM_RUNS)
+                    seed=SEED, rounds=ROUNDS, pool=POOL, memory_runs=MEM_RUNS, backend=args.backend)
+    if args.backend == "numba":
+        import numba
+        metadata["numba"] = numba.__version__
+        source = Path(kit.__file__).with_name("_sparse_numba.py")
+        metadata["numba_sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
     rng = random.Random(SEED)
     cases = [(width, round(width * 364 * ratio)) for width in (1047, 615)
              for ratio in (0.001, 0.02, 0.10)] + [(1047, 7280)]
@@ -153,7 +163,7 @@ def main():
     for width, nnz, dtype in configs:
         matrices = samples(width, nnz, dtype)
         for mode in rng.sample(list(FORMATS), len(FORMATS)):
-            rows.extend(benchmark(matrices, mode, rng, timings))
+            rows.extend(benchmark(matrices, mode, rng, timings, args.backend))
         print(width, nnz, dtype.__name__, "OK", flush=True)
     write_csv(out / "summary.csv", rows)
     write_csv(out / "timings.csv", timings)
