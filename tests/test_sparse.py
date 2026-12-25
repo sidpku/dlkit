@@ -47,6 +47,30 @@ class SparseTest(unittest.TestCase):
         record = dict(shape=[364, 615], row=[], column=[], value=[])
         np.testing.assert_array_equal(sparse_to_dense(record), np.zeros((364, 615)))
 
+    def test_readonly_unsorted_indices(self):
+        records = {
+            "coo": dict(shape=(2, 3), row=[1, 0, 0], column=[1, 2, 0], value=[2, 1, 3]),
+            "csr": dict(shape=(2, 3), indptr=[0, 2, 3], indices=[2, 0, 1], data=[1, 3, 2]),
+            "csc": dict(shape=(3, 2), indptr=[0, 2, 3], indices=[2, 0, 1], data=[1, 3, 2]),
+        }
+        expected = np.array([[3, 0, 1], [0, 2, 0]])
+        for mode, record in records.items():
+            for dtype in (np.intp, np.uint64):
+                arrays = {k: np.array(v, dtype=dtype) for k, v in record.items()}
+                for arr in arrays.values():
+                    arr.flags.writeable = False
+                restored = sparse_to_dense(arrays, mode)
+                np.testing.assert_array_equal(restored, expected.T if mode == "csc" else expected)
+
+    def test_overflow_and_cross_row_aliases(self):
+        record = dict(shape=(2, 3), row=[0], column=[0], value=[1])
+        for change in (
+            {"shape": (2, np.iinfo(np.intp).max)}, {"column": [3]}, {"row": [1], "column": [-1]},
+            {"row": np.array([2**64 - 1], dtype=np.uint64)},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                sparse_to_dense(record | change)
+
     def test_invalid_matrix_or_mode(self):
         for matrix in ([1, 2], np.zeros((1, 2, 3)), [["a"]]):
             with self.assertRaises(ValueError):
