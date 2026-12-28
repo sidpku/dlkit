@@ -10,17 +10,6 @@ import torch
 InputsType = Union[torch.Tensor, Dict[str, torch.Tensor]]
 
 
-def _move_inputs(inputs: InputsType, device: torch.device, non_blocking: bool) -> InputsType:
-    if isinstance(inputs, torch.Tensor):
-        return inputs.to(device, non_blocking=non_blocking)
-    if isinstance(inputs, dict):
-        return {
-            k: (v.to(device, non_blocking=non_blocking) if isinstance(v, torch.Tensor) else v)
-            for k, v in inputs.items()
-        }
-    raise TypeError(f"不支持的 Batch.inputs 类型: {type(inputs)}")
-
-
 def _infer_batch_size(inputs: InputsType, targets: Optional[torch.Tensor]) -> int:
     if targets is not None:
         return int(targets.shape[0])
@@ -34,7 +23,7 @@ def _infer_batch_size(inputs: InputsType, targets: Optional[torch.Tensor]) -> in
 
 
 def validate_weights(weights: Optional[torch.Tensor], batch_size: int) -> Optional[torch.Tensor]:
-    """校验样本权重为 1D 非负有限 float32 张量。"""
+    """校验样本权重为 1D 非负有限浮点张量。"""
     if weights is None:
         return None
     w = weights.reshape(-1) if weights.ndim == 2 and weights.shape[1] == 1 else weights
@@ -42,7 +31,7 @@ def validate_weights(weights: Optional[torch.Tensor], batch_size: int) -> Option
         raise ValueError(f"Batch.weights 形状必须为 [{batch_size}]，当前: {tuple(weights.shape)}")
     if not torch.isfinite(w).all() or (w < 0).any():
         raise ValueError("Batch.weights 必须为非负有限数值")
-    return w.float()
+    return w if w.dtype == torch.float64 else w.float()
 
 
 @dataclass
@@ -86,18 +75,20 @@ class Batch:
             meta=self.meta,
         )
 
-    def to(self, device: torch.device, non_blocking: bool = False) -> "Batch":
-        return Batch(
-            inputs=_move_inputs(self.inputs, device, non_blocking=non_blocking),
-            targets=(
-                self.targets.to(device, non_blocking=non_blocking)
-                if self.targets is not None
-                else None
-            ),
-            weights=(
-                self.weights.to(device, non_blocking=non_blocking)
-                if self.weights is not None
-                else None
-            ),
-            meta=self.meta,
-        )
+    def to(
+        self, device: torch.device, non_blocking: bool = False, *, dtype: Optional[torch.dtype] = None
+    ) -> "Batch":
+        """仅将浮点张量转为指定精度，保留类别索引、布尔掩码和旁路元数据。"""
+        def move(tensor):
+            if not isinstance(tensor, torch.Tensor):
+                return tensor
+            return tensor.to(device=device, dtype=dtype if tensor.is_floating_point() else None,
+                             non_blocking=non_blocking)
+
+        if isinstance(self.inputs, dict):
+            inputs = {k: move(v) for k, v in self.inputs.items()}
+        elif isinstance(self.inputs, torch.Tensor):
+            inputs = move(self.inputs)
+        else:
+            raise TypeError(f"不支持的 Batch.inputs 类型: {type(self.inputs)}")
+        return Batch(inputs, move(self.targets), move(self.weights), self.meta)

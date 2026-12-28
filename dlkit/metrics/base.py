@@ -59,12 +59,13 @@ class EpochMetricEvaluator:
         weights: Optional[torch.Tensor] = None,
         meta: Optional[List[Dict[str, Any]]] = None,
     ) -> None:
-        yt = targets.detach().float().cpu().numpy().reshape(-1)
-        ys = scores.detach().float().cpu().numpy().reshape(-1)
+        dtype = torch.float64 if scores.dtype == torch.float64 else torch.float32
+        yt = targets.detach().to(device="cpu", dtype=dtype).numpy().reshape(-1)
+        ys = scores.detach().to(device="cpu", dtype=dtype).numpy().reshape(-1)
         if weights is None:
-            w = np.ones_like(yt, dtype=np.float32)
+            w = np.ones_like(yt)
         else:
-            w = weights.detach().float().cpu().numpy().reshape(-1)
+            w = weights.detach().to(device="cpu", dtype=dtype).numpy().reshape(-1)
             self._has_custom_weights = True
         self._targets.append(yt)
         self._scores.append(ys)

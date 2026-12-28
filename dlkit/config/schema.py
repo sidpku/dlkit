@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -23,12 +24,21 @@ class DataConfig:
     pin_memory: bool = False
     params: Dict[str, Any] = field(default_factory=dict)
     train_samples: Optional[int] = None  # 每轮实际参与组批的样本数，分片和 drop_last 之前
+    prefetch_factor: int = 2
+    persistent_workers: bool = True
+    val_samples: Optional[int] = None  # 仅用于流式验证进度估算
 
     def __post_init__(self) -> None:
+        if type(self.prefetch_factor) is not int or self.prefetch_factor < 1:
+            raise ValueError("data.prefetch_factor 必须为正整数")
+        if not isinstance(self.persistent_workers, bool):
+            raise ValueError("data.persistent_workers 必须为布尔值")
         if self.batch_size < 1:
             raise ValueError("data.batch_size 必须 >= 1")
         if self.num_workers < 0:
             raise ValueError("data.num_workers 不能为负数")
+        if self.val_samples is not None and (type(self.val_samples) is not int or self.val_samples < 1):
+            raise ValueError("data.val_samples 必须为正整数或 None")
         if self.train_samples is not None and (
             type(self.train_samples) is not int or self.train_samples < 1
         ):
@@ -95,7 +105,7 @@ class TrainerConfig:
     max_epochs: int = 10
     grad_accum_steps: int = 1
     grad_clip_norm: Optional[float] = 1.0
-    precision: str = "fp32"  # fp32 | fp16 | bf16
+    precision: str = "fp32"  # fp32 | fp16 | bf16 | fp64
     device: str = "auto"
     val_interval_epochs: Optional[int] = 1
     val_interval_samples: Optional[int] = None
@@ -103,16 +113,23 @@ class TrainerConfig:
     log_every_n_steps: int = 50
     enable_tensorboard: bool = True
     resume_from: Optional[str] = None
+    enable_progress_bar: bool = True
+    progress_refresh_seconds: float = 1.0
 
     def __post_init__(self) -> None:
+        if not isinstance(self.enable_progress_bar, bool):
+            raise ValueError("trainer.enable_progress_bar 必须为布尔值")
+        seconds = self.progress_refresh_seconds
+        if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0:
+            raise ValueError("trainer.progress_refresh_seconds 必须为有限正数")
         if self.max_epochs < 1:
             raise ValueError("trainer.max_epochs 必须 >= 1")
         if self.grad_accum_steps < 1:
             raise ValueError("trainer.grad_accum_steps 必须 >= 1")
         if self.grad_clip_norm is not None and self.grad_clip_norm <= 0:
             raise ValueError("trainer.grad_clip_norm 必须为正数或 None")
-        if self.precision not in ("fp32", "fp16", "bf16"):
-            raise ValueError("trainer.precision 必须为 fp32 / fp16 / bf16")
+        if self.precision not in ("fp32", "fp16", "bf16", "fp64"):
+            raise ValueError("trainer.precision 必须为 fp32 / fp16 / bf16 / fp64")
         if self.log_every_n_steps < 1:
             raise ValueError("trainer.log_every_n_steps 必须 >= 1")
         for field_name in ("val_interval_epochs", "val_interval_steps", "val_interval_samples"):

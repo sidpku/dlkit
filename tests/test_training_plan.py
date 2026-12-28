@@ -1,8 +1,10 @@
 """在仓库根目录执行 python -m unittest discover -s tests。"""
 
+import io
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import torch
 from torch.utils.data import DataLoader, IterableDataset, get_worker_info
@@ -91,6 +93,64 @@ class TrainingPlanTest(unittest.TestCase):
             "early_stopping": {"enabled": False},
         })
         return Trainer(cfg, callbacks=[StopAt(stop)], verbose=False)
+
+    def test_progress_and_periodic_log(self):
+        from dlkit.core.progress import SampleProgress
+        from dlkit.config import TrainerConfig
+        self.assertTrue(TrainerConfig().enable_progress_bar)
+        self.assertEqual(TrainerConfig().progress_refresh_seconds, 1.0)
+        for value in (0, -1, True, float("nan"), float("inf")):
+            with self.assertRaisesRegex(ValueError, "progress_refresh_seconds"):
+                TrainerConfig(progress_refresh_seconds=value)
+        cfg = self.trainer(max_epochs=1, log_every_n_steps=1, grad_accum_steps=2).config
+        cfg.experiment.run_id = "progress"
+        cfg.data.val_samples = 4
+        terminal = io.StringIO()
+        terminal.isatty = lambda: True
+        bars = []
+
+        def capture(**kwargs):
+            bar = SampleProgress(**kwargs)
+            bars.append(bar)
+            return bar
+
+        with patch("sys.stderr", terminal), patch("sys.stdout", terminal), \
+                patch("dlkit.core.trainer.SampleProgress", side_effect=capture):
+            trainer = Trainer(cfg)
+            trainer.fit(Model(), Data(Stream()))
+        self.assertEqual([(b.total, b.n) for b in bars], [(10, 10), (4, 4), (4, 4)])
+        self.assertTrue(all(b.disable for b in bars))  # 已关闭
+        self.assertIn("Epoch 1/1", terminal.getvalue())
+        self.assertIn("Validation", terminal.getvalue())
+        log = trainer.run.log_path.read_text()
+        for field in ("train/loss", "train/lr", "train/grad_norm", "[Val]"):
+            self.assertIn(field, log)
+        self.assertNotIn("Epoch 1/1", log)
+        self.assertNotIn("\r", log)
+        with patch("sys.stderr", io.StringIO()):
+            with trainer._progress(Data(Stream()).train_dataloader(), "train") as bar:
+                self.assertTrue(bar.disable)
+        cfg.trainer.enable_progress_bar = False
+        with patch("sys.stderr", terminal):
+            with trainer._progress(Data(Stream()).train_dataloader(), "train") as bar:
+                self.assertTrue(bar.disable)
+
+    def test_progress_clock_excludes_validation(self):
+        from dlkit.core.progress import SampleProgress, sample_total
+        loader = Data(Stream()).train_dataloader()
+        self.assertIsNone(sample_total(loader, None))
+        loader.limit = 2
+        self.assertEqual(sample_total(loader, 100), 8)
+        with patch("dlkit.core.progress.time") as clock:
+            clock.monotonic.return_value = 10
+            with SampleProgress(total=100, file=io.StringIO()) as bar:
+                clock.monotonic.return_value = 13
+                bar.update(30)
+                with bar.paused():
+                    clock.monotonic.return_value = 113
+                    self.assertEqual(bar.format_dict["elapsed"], 3)
+                clock.monotonic.return_value = 115
+                self.assertEqual(bar.format_dict["elapsed"], 5)
 
     def test_plans_match_actual_updates(self):
         stream = Data(Stream(), drop_last=True)

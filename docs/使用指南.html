@@ -793,6 +793,8 @@
           <div class="nav-sub">
             <a href="#ch4-yaml">4.1 全景配置模板与校验规则</a>
             <a href="#ch4-recipes">4.2 日常高频实验配方（5 个场景）</a>
+            <a href="#ch4-memory">4.3 稀疏展开与预取内存</a>
+            <a href="#ch4-progress">4.4 进度条、ETA 与训练日志</a>
           </div>
         </div>
         <div class="nav-group">
@@ -877,7 +879,7 @@
               <span class="code-title"><span class="code-dot"></span>Terminal · 快速验证与超参覆写</span>
               <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
             </div>
-            <pre><code><span class="cm"># 1. 激活统一开发环境（Python 3.12 + PyTorch + NumPy + PyYAML）</span>
+            <pre><code><span class="cm"># 1. 激活统一开发环境（Python 3.12 + PyTorch + NumPy + PyYAML + tqdm &gt;= 4.66）</span>
 conda activate fico
 
 <span class="cm"># 2. 在仓库根目录安装框架。已具备所有依赖时可跳过此步</span>
@@ -906,7 +908,7 @@ python -m unittest discover -s tests -v</code></pre>
               <span class="code-title"><span class="code-dot"></span>实验目录结构</span>
               <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
             </div>
-            <pre><code>runs/sequence_binary/20261225_223000_seed42/
+            <pre><code>runs/sequence_binary/demo_run/
 ├── resolved_config.yaml   <span class="cm"># 合并了所有 --config 与 --override 后的最终完整配置（复现实验直接用它）</span>
 ├── env_info.json          <span class="cm"># Python/PyTorch/NumPy 版本、操作系统、CUDA 与显卡型号快照</span>
 ├── train.log              <span class="cm"># 完整控制台文本日志（含训练计划步数、每步 grad_norm、验证指标与耗时）</span>
@@ -1073,8 +1075,8 @@ python -m unittest discover -s tests -v</code></pre>
             <pre><code><span class="kw">@dataclass</span>
 <span class="kw">class</span> <span class="cls">Batch</span>:
     inputs: Union[torch.Tensor, Dict[str, torch.Tensor]]  <span class="cm"># 喂给 model(batch.inputs) 的唯一入参，对齐生产输入</span>
-    targets: Optional[torch.Tensor] = <span class="kw">None</span>                <span class="cm"># 二分类标签 float32 [B]，取值为 0 或 1；推理阶段可为 None</span>
-    weights: Optional[torch.Tensor] = <span class="kw">None</span>                <span class="cm"># 样本权重 float32 [B]，非负有限值；等权任务直接传 None</span>
+    targets: Optional[torch.Tensor] = <span class="kw">None</span>                <span class="cm"># 二分类标签 float32 / float64 [B]，取值为 0 或 1；推理阶段可为 None</span>
+    weights: Optional[torch.Tensor] = <span class="kw">None</span>                <span class="cm"># 样本权重 float32 / float64 [B]，非负有限值；等权任务直接传 None</span>
     meta: Optional[List[Dict[str, Any]]] = <span class="kw">None</span>           <span class="cm"># 长度为 B 的字典列表（如 sample_id、月份、客群），保留在 CPU</span></code></pre>
           </div>
 
@@ -1123,8 +1125,8 @@ python -m unittest discover -s tests -v</code></pre>
 
           <p>基类已经在底层为你自动接好了全套训练、验证与预测钩子：</p>
           <ul>
-            <li><strong>训练与验证损失（<code>compute_per_sample_loss</code> + <code>compute_loss</code>）</strong>：无论外层是否开启 <code>fp16</code>/<code>bf16</code> 混合精度，基类都会先将 <code>logits</code> 和 <code>targets</code> 转为 <strong><code>float32</code></strong>，调用数值稳定的 <code>F.binary_cross_entropy_with_logits(..., reduction="none")</code> 算出逐样本损失，再按 <code>Batch.weights</code> 做加权平均，返回 <code>(weighted_loss, weight_sum)</code>。</li>
-            <li><strong>验证与预测分数提取（<code>extract_predictions</code>）</strong>：在验证计算 AUC/KS/LogLoss 和调用 <code>trainer.predict()</code> 时，基类会自动执行 <code>torch.sigmoid(outputs.float().reshape(-1))</code> 输出 <code>[0, 1]</code> 风险概率。</li>
+            <li><strong>训练与验证损失（<code>compute_per_sample_loss</code> + <code>compute_loss</code>）</strong>：双精度模式使用 <code>float64</code>，其他模式使用 <code>float32</code>，调用数值稳定的 <code>F.binary_cross_entropy_with_logits(..., reduction="none")</code> 算出逐样本损失，再按 <code>Batch.weights</code> 做加权平均，返回 <code>(weighted_loss, weight_sum)</code>。</li>
+            <li><strong>验证与预测分数提取（<code>extract_predictions</code>）</strong>：在验证计算 AUC/KS/LogLoss 和调用 <code>trainer.predict()</code> 时，基类会自动执行 <code>torch.sigmoid(logits.reshape(-1))</code> 输出 <code>[0, 1]</code> 风险概率。</li>
             <li><strong>自定义分组学习率（可选进阶）</strong>：默认无需编写优化器代码；如果你希望底层编码器用小学习率、分类头用大学习率，只需在模型子类中重写 <code>configure_optimizers(self, optim_cfg, total_steps) -> (optimizer, scheduler, interval)</code>。</li>
           </ul>
 
@@ -1135,7 +1137,7 @@ python -m unittest discover -s tests -v</code></pre>
           <ul>
             <li><code>trainer.fit(model, datamodule)</code>：执行完整训练、周期性验证、早停判断与 <code>best.pt</code> / <code>last.pt</code> 保存（若配置了 <code>resume_from</code> 则自动从完整轮次断点恢复）。</li>
             <li><code>trainer.validate(model, datamodule, checkpoint_path=..., stage="val" | "test")</code>：加载指定权重（如 <code>best.pt</code>，内部自动以 <code>weights_only=True</code> 加载模型参数）独立跑一次验证集或测试集评估。</li>
-            <li><code>trainer.predict(model, dataloader, checkpoint_path=...)</code>：对任意产出 <code>Batch</code> 的 DataLoader（<code>targets</code> 可为 <code>None</code>）批量推理，返回 <code>{"preds": cpu_float32_probs, "meta": meta_list}</code>。</li>
+            <li><code>trainer.predict(model, dataloader, checkpoint_path=...)</code>：对任意产出 <code>Batch</code> 的 DataLoader（<code>targets</code> 可为 <code>None</code>）批量推理，返回 <code>{"preds": cpu_probs, "meta": meta_list}</code>。</li>
           </ul>
 
           <!-- SVG Diagram 2: End-to-End Sample Lifecycle -->
@@ -1189,7 +1191,7 @@ python -m unittest discover -s tests -v</code></pre>
               <!-- Step 4A: Training Update -->
               <rect x="632" y="28" width="232" height="104" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5" />
               <text x="748" y="52" font-size="12" font-weight="700" text-anchor="middle" fill="#b45309">4A. 训练阶段 (Trainer 自动调度)</text>
-              <text x="748" y="73" font-size="10.8" text-anchor="middle" fill="#78350f">fp32 BCEWithLogitsLoss × weights</text>
+              <text x="748" y="73" font-size="10.8" text-anchor="middle" fill="#78350f">BCEWithLogitsLoss × weights</text>
               <text x="748" y="91" font-size="10.8" text-anchor="middle" fill="#78350f">累积窗口反传 → 除以窗口总权重</text>
               <text x="748" y="109" font-size="10.8" text-anchor="middle" fill="#78350f">unscale → 梯度裁剪 → optimizer.step()</text>
 
@@ -1225,7 +1227,7 @@ python -m unittest discover -s tests -v</code></pre>
               <h4>契约 1：Batch.inputs 对齐生产</h4>
               <p>
                 DataModule 向模型提供的 <code>Batch.inputs</code> 必须与<strong>生产推理接口的输入完全一致</strong>（包括字典键名、张量形状、数据类型、类别编码和数值变换口径，如是否已做 <code>log1p</code>）。<br/><br/>
-                CPU 侧只负责读取、合法性校验、稀疏格式展开、时间对齐和组批；标签 <code>targets</code>、权重 <code>weights</code> 和旁路信息 <code>meta</code> 独立放在 <code>Batch</code> 的其他属性上，绝不混入 <code>inputs</code>。
+                CPU 负责读取、合法性校验、时间对齐和组批。稀疏矩阵可以在 CPU 展开，也可由任务的 <a href="#ch4-memory">Batch.to(device)</a> 在模型调用前恢复。标签 <code>targets</code>、权重 <code>weights</code> 和旁路信息 <code>meta</code> 独立放在 <code>Batch</code> 的其他属性上，绝不混入 <code>inputs</code>。
               </p>
             </div>
             <div class="info-card" style="border-top: 3px solid #1d4ed8;">
@@ -1768,7 +1770,7 @@ A02,<span class="str">"[0.5, 0.1]"</span>,<span class="num">0</span></code></pre
 
           <h3 id="ch3-advanced">3.5 进阶实战参考：复杂多模态日级序列与大规模分片缓存（脱敏范式）</h3>
           <p>
-            在实际大型时序二分类项目（如用户过去 <code>T = 364</code> 天的多模态行为序列建模，包含稠密表征矩阵、多类高维稀疏计数矩阵与日历编码）中，还会遇到四个进阶工程问题。下面给出经过实战验证的通用脱敏参考模式：
+            以下使用虚构的时间序列说明如何汇总特征、处理空序列和限量读取缓存。
           </p>
 
           <h4>进阶模式 A：在 <code>FeatureProcessor</code> 中正确汇总已取对数的计数特征</h4>
@@ -1781,7 +1783,7 @@ A02,<span class="str">"[0.5, 0.1]"</span>,<span class="num">0</span></code></pre
               <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
             </div>
             <pre><code><span class="kw">class</span> <span class="cls">BehaviorFeatureProcessor</span>(nn.Module):
-    <span class="kw">def</span> <span class="fn">__init__</span>(self, seq_len: int = <span class="num">364</span>):
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, seq_len: int = <span class="num">30</span>):
         super().__init__()
         <span class="cm"># 固定日龄坐标注册为非持久化 buffer，自动随模型移动到 GPU 且不污染 checkpoint 权重字典</span>
         self.register_buffer(<span class="str">"ages"</span>, torch.arange(seq_len, <span class="num">0</span>, <span class="num">-1</span>), persistent=<span class="kw">False</span>)
@@ -1897,6 +1899,7 @@ pooled = self.empty_history.expand(selected.size(<span class="num">0</span>), <s
   <span class="key">num_workers</span>: <span class="num">4</span>                <span class="cm"># DataLoader 子进程数（CPU 调试建议设为 0；多文件流最多每分片 1 个 worker）</span>
   <span class="key">pin_memory</span>: <span class="kw">true</span>              <span class="cm"># CUDA 训练建议开启锁页内存加速搬运</span>
   <span class="key">train_samples</span>: <span class="num">500000</span>         <span class="cm"># 无 __len__ 的流式训练集必填正整数（启用 cosine 调度时）；固定 lr 可填 null</span>
+  <span class="key">val_samples</span>: <span class="num">100000</span>           <span class="cm"># 可选，流式验证进度的估计总数，不控制验证频率</span>
   <span class="key">params</span>:                       <span class="cm"># ★ 透传给自定义 DataModule.__init__ 的任务专属参数</span>
     <span class="key">train_paths</span>: <span class="str">"data/train/part-*.cache.gz"</span>
     <span class="key">val_paths</span>: <span class="str">"data/val/part-*.cache.gz"</span>
@@ -1927,7 +1930,7 @@ pooled = self.empty_history.expand(selected.size(<span class="num">0</span>), <s
   <span class="key">max_epochs</span>: <span class="num">10</span>                <span class="cm"># 最大训练轮数（&gt;= 1）</span>
   <span class="key">grad_accum_steps</span>: <span class="num">2</span>           <span class="cm"># 梯度累积微批数（&gt;= 1）</span>
   <span class="key">grad_clip_norm</span>: <span class="num">1.0</span>           <span class="cm"># 全局梯度 L2 范数裁剪阈值（正数，或设 null 关闭裁剪）</span>
-  <span class="key">precision</span>: <span class="str">bf16</span>               <span class="cm"># 可选: fp32 | fp16 | bf16（非 CUDA 设备会自动提示并安全降级为 fp32）</span>
+  <span class="key">precision</span>: <span class="str">bf16</span>               <span class="cm"># 可选: fp32 | fp16 | bf16 | fp64（仅混合精度在非 CUDA 上回退 fp32）</span>
   <span class="key">device</span>: <span class="str">auto</span>                  <span class="cm"># auto（优先 cuda → mps → cpu）或显式写 cpu / cuda / cuda:0</span>
   <span class="key">val_interval_epochs</span>: <span class="num">1</span>        <span class="cm"># 每 N 个 epoch 结束验证一次（可设 null 关闭按轮验证）</span>
   <span class="key">val_interval_steps</span>: <span class="kw">null</span>      <span class="cm"># 每 N 次优化器成功更新后验证一次（超大数据集推荐开启）</span>
@@ -1958,6 +1961,10 @@ pooled = self.empty_history.expand(selected.size(<span class="num">0</span>), <s
 
 <span class="key">extra</span>: {}                       <span class="cm"># 任意附加实验备注或脚本自定义扩展键值</span></code></pre>
           </div>
+
+          <h4>双精度训练、验证与预测</h4>
+          <p>在现有 YAML 的 <code>trainer</code> 下设置 <code>precision: fp64</code>，或在命令末尾追加 <code>--override trainer.precision=fp64</code>。CPU 和 CUDA 支持双精度。显式选择 MPS 时会报错，自动选择遇到 MPS 时改用 CPU。</p>
+          <p>Trainer 关闭 AMP 和梯度缩放，将模型和批次的浮点张量转为双精度，保留整数索引与布尔掩码。预测结果为 CPU 上的 <code>float64</code>。自定义 Batch 的 <code>to()</code> 需接受并传递 <code>dtype</code>，特征和损失计算应避免强制转回 <code>float32</code>。缓存中已舍入的信息无法恢复。建议先用小批量核对显存峰值和吞吐量。</p>
 
           <h3 id="ch4-recipes">4.2 日常高频实验配方（5 个分析师常用场景）</h3>
 
@@ -2003,8 +2010,8 @@ python -m tasks.my_seq_task.train \
               <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
             </div>
             <pre><code>python -m tasks.my_seq_task.train \
-  --config runs/behavior_seq_exp/20261225_180000_seed42/resolved_config.yaml \
-  --resume runs/behavior_seq_exp/20261225_180000_seed42/checkpoints/last.pt</code></pre>
+  --config runs/behavior_seq_exp/demo_run/resolved_config.yaml \
+  --resume runs/behavior_seq_exp/demo_run/checkpoints/last.pt</code></pre>
           </div>
           <div class="callout callout-info">
             <div class="callout-title">为什么续训只能传 last.pt 而不能传 best.pt？</div>
@@ -2013,6 +2020,80 @@ python -m tasks.my_seq_task.train \
               而 <code>best.pt</code> 可能诞生于轮中按步触发的某次验证，无法在流式文件中定位中途偏移，因此<strong><code>best.pt</code> 专用于选模、<code>trainer.validate()</code> 和 <code>trainer.predict()</code></strong>。
             </p>
           </div>
+
+          <h3 id="ch4-memory">4.3 稀疏展开与预取内存</h3>
+          <p>如果训练时内存稳定，进入验证时可用内存却快速下降，先看<strong>两组 DataLoader 同时保留了多少批数据</strong>。轮中验证会暂停训练循环，训练迭代器、洗牌缓冲和已预取的批次仍在内存中。验证加载器此时也开始取数。</p>
+          <h4>先算一批，再算两组预取队列</h4>
+          <p>以下使用虚构的单个 float32 张量。每批 64 条样本，每条包含 128 个时间步，每步 4096 个特征。按每个元素 4 字节计算，单批占
+            <code>64 × 128 × 4096 × 4 = 128 MiB</code>。即使磁盘缓存很小，若 worker 先把稀疏计数展开成稠密矩阵，队列仍需承载展开后的数据。</p>
+          <p>每个加载器最多安排约 <code>实际 worker 数 × prefetch_factor</code> 个在途批次。下表按训练和验证均使用相同批量、所有预取批次均已就绪的情况计算。</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>训练 / 验证 worker</th><th>每个 worker 预取</th><th>训练 + 验证批数</th><th>稠密批次容量</th></tr></thead>
+            <tbody>
+              <tr><td>8 / 8</td><td>2 批</td><td>16 + 16</td><td>4 GiB</td></tr>
+              <tr><td>8 / 2</td><td>2 批</td><td>16 + 4</td><td>2.5 GiB</td></tr>
+              <tr><td>8 / 2</td><td>1 批</td><td>8 + 2</td><td>1.25 GiB</td></tr>
+            </tbody>
+          </table></div>
+          <p>在途任务可能仍在读盘或组批。实际峰值还取决于 worker 进程、洗牌缓存、当前批次、临时张量和 <code>pin_memory</code> 搬运时的副本。表中数字只估算批次容量，不能据此判定 worker 退出是内存不足。</p>
+          <h4>按内存上涨的时机调参数</h4>
+          <ul>
+            <li><strong>第一次验证就出现峰值。</strong>先把 <code>prefetch_factor</code> 从 2 降到 1，观察吞吐量。这个参数按每个 worker 计数，降低后可减少排队数据，读盘慢时也可能让 GPU 等待。仍有压力时再减少验证 worker 或验证批量。</li>
+            <li><strong>验证结束后内存仍高。</strong>把验证加载器的 <code>persistent_workers</code> 设为 <code>false</code>，完整遍历后让 worker 退出。下次验证需重新启动进程。设为 <code>true</code> 可复用进程，但各进程的 Dataset 实例及其持有的资源也会保留。</li>
+            <li><strong>训练中途切到验证。</strong>即使训练侧也设为 <code>false</code>，暂停中的迭代器仍然存活。若希望两组进程错开，可仅在训练集完整遍历后验证，并关闭训练侧持久化。这样会改变验证频率。</li>
+          </ul>
+          <h4>把稀疏展开推迟到设备端</h4>
+          <p>当非零元素很少时，CPU 可将每批计数打包为扁平索引和值，传输后在目标设备分配稠密张量并用 <code>scatter_</code> 恢复。这样可减少主机预取和传输的数据量。GPU 仍需容纳稠密结果及临时索引。矩阵较密时，索引开销可能抵消收益。</p>
+          <p>dlkit 的 Trainer 调用 <code>batch.to(device)</code>。要推迟展开，需在任务的组批函数中保留稀疏表示，并在自定义 Batch 的 <code>to()</code> 中恢复模型需要的张量。使用锁页内存时，确认 <code>pin_memory()</code> 仍返回支持该逻辑的 Batch 类型。</p>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>Python · 在 DataModule 中分别设置两组加载器</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="kw">from</span> torch.utils.data <span class="kw">import</span> DataLoader
+
+<span class="kw">def</span> make_loader(dataset, collate_fn, *, workers, keep):
+    <span class="kw">return</span> DataLoader(
+        dataset, batch_size=64, collate_fn=collate_fn,
+        num_workers=workers,
+        prefetch_factor=1 if workers else None,
+        persistent_workers=keep and workers &gt; 0,
+    )
+
+<span class="cm"># 在任务入口或 DataModule 方法中调用，复用任务自己的组批函数。</span>
+train_loader = make_loader(train_set, collate_fn, workers=8, keep=True)
+val_loader = make_loader(val_set, collate_fn, workers=2, keep=False)</code></pre>
+          </div>
+          <p>若通过 YAML 设置 <code>data.prefetch_factor</code> 和 <code>data.persistent_workers</code>，请在任务入口将配置传给加载器。单进程使用 <code>prefetch_factor=None</code> 和 <code>persistent_workers=False</code>。</p>
+          <p><strong>如何确认优化有效？</strong>固定分片、种子和批量，先用同一批样本核对两条路径的模型输入和预测结果，再逐项改变参数。对比训练稳定期、首次验证和验证结束后的系统可用内存。共享页可能重复计入多个进程的 RSS，避免直接相加。同步记录显存峰值、训练速度和 <code>val/samples_per_sec</code>。</p>
+
+          <h3 id="ch4-progress">4.4 使用 progress 查看进度、ETA 与训练日志</h3>
+          <p>在交互式终端启动 <code>Trainer.fit()</code>，训练和验证会自动显示进度条。<code>dlkit.core.progress</code> 由 Trainer 调用，无需另写循环或导入进度条。直接复制框架源码时，请一并复制 <code>core/progress.py</code> 并安装 <code>tqdm&gt;=4.66</code>。</p>
+          <div class="code-card">
+            <div class="code-bar"><span class="code-title"><span class="code-dot"></span>模拟输出 · 轮中验证</span></div>
+            <pre><code>[Train] epoch=0 step=100 | train/loss=0.6100 | train/lr=0.001000 | train/grad_norm=0.7500
+Epoch 1/3:  25%|██▌       | 6400/25600 [00:32&lt;01:36, 200samples/s]
+Validation: 40%|████      | 1600/4000  [00:04&lt;00:06, 400samples/s]</code></pre>
+          </div>
+          <p>验证行表示已处理 1600 条，用时 4 秒，按平均每秒 400 条估计还需 6 秒。<strong>ETA 只覆盖当前阶段。</strong>轮中验证会冻结训练进度条的计时，验证结束后继续。轮末日志的 <code>train/samples_per_sec</code> 仍按原有计时统计，可能包含轮中验证耗时。</p>
+          <h4>流式数据如何显示百分比？</h4>
+          <p>Trainer 优先采用采样器长度。无长度时，训练优先读取 DataModule 的 <code>train_samples</code>，再读 <code>data.train_samples</code>，验证读取 <code>data.val_samples</code>。总数未知时仍显示累计样本、用时和速度。估计值偏差会影响 ETA，训练样本数还参与流式调度步数估算。</p>
+          <div class="code-card">
+            <div class="code-bar">
+              <span class="code-title"><span class="code-dot"></span>YAML · 按实际数据量填写，进度条开关和刷新间隔可省略</span>
+              <button class="copy-btn" onclick="copyCode(this)">复制代码</button>
+            </div>
+            <pre><code><span class="key">data</span>:
+  train_samples: 25600
+  val_samples: 4000          <span class="cm"># 只估算本次验证进度，不限制读取</span>
+<span class="key">trainer</span>:
+  log_every_n_steps: 50        <span class="cm"># 每 50 次成功更新记录训练指标</span></code></pre>
+          </div>
+          <ul>
+            <li><strong>调整刷新。</strong><code>trainer.enable_progress_bar</code> 默认 <code>true</code>。要降低刷新频率，可追加 <code>--override trainer.progress_refresh_seconds=3</code>。默认最短刷新间隔为 1 秒，在批次完成时更新，等待第一批期间可能停在 0。</li>
+            <li><strong>保留日志。</strong>进度按样本计数，梯度累积或 AMP 跳过更新时仍推进。Loss、学习率和梯度范数按成功更新次数写入 <code>train.log</code>。动态条不会写入日志。要只看日志，追加 <code>--override trainer.enable_progress_bar=false</code>。</li>
+            <li><strong>看不到进度条。</strong>检查是否设置了 <code>Trainer(..., verbose=False)</code>，或标准错误被重定向到文件。非交互终端自动关闭进度条。若想调整验证触发时机，请使用 <code>trainer.val_interval_samples</code> 或 <code>trainer.val_interval_steps</code>，不要改动 <code>data.val_samples</code>。</li>
+          </ul>
         </section>
 
         <!-- ==================== CHAPTER 5 ==================== -->
@@ -2030,7 +2111,7 @@ python -m tasks.my_seq_task.train \
             设单个微批有 <i>B</i> 条样本，模型输出未激活实数 <i>z<sub>i</sub></i>（logit），真实标签 <i>y<sub>i</sub></i> ∈ {0, 1}，样本权重 <i>w<sub>i</sub></i> ≥ 0（当 <code>Batch.weights</code> 为 <code>None</code> 时等价于 <i>w<sub>i</sub></i> ≡ 1）。单样本二元交叉熵损失 <i>ℓ<sub>i</sub></i> 与微批加权损失 <i>L</i><sub>micro</sub> 为：
           </p>
           <div class="formula-box">
-            ℓ<sub>i</sub> = max(z<sub>i</sub>, 0) − z<sub>i</sub> · y<sub>i</sub> + ln(1 + exp(−|z<sub>i</sub>|)) &nbsp;&nbsp;&nbsp;&nbsp;（float32 数值稳定版 BCEWithLogits）<br/>
+            ℓ<sub>i</sub> = max(z<sub>i</sub>, 0) − z<sub>i</sub> · y<sub>i</sub> + ln(1 + exp(−|z<sub>i</sub>|)) &nbsp;&nbsp;&nbsp;&nbsp;（FP32 / FP64 稳定版 BCEWithLogits）<br/>
             W<sub>micro</sub> = ∑<sub>i=1..B</sub> w<sub>i</sub> , &nbsp;&nbsp;&nbsp;L<sub>micro</sub> = (∑<sub>i=1..B</sub> w<sub>i</sub> · ℓ<sub>i</sub>) / max(W<sub>micro</sub>, 1e-12)
           </div>
           <p>

@@ -33,6 +33,7 @@ from dlkit.config.schema import FrameworkConfig
 from dlkit.core.batch import Batch
 from dlkit.core.data import BaseDataModule
 from dlkit.core.module import BaseModule
+from dlkit.core.progress import SampleProgress, sample_total
 from dlkit.metrics.base import EpochMetricEvaluator, MetricFn
 from dlkit.utils.experiment import (
     ExperimentRun,
@@ -76,7 +77,14 @@ class Trainer:
     ) -> None:
         self.config = config
         self.device = resolve_device(config.trainer.device)
+        self._fp64 = config.trainer.precision == "fp64"
+        if self._fp64 and self.device.type == "mps":
+            if config.trainer.device.strip().lower() != "auto":
+                raise ValueError("MPS 不支持 fp64，请选择 cpu 或 cuda")
+            self.device = torch.device("cpu")
+        self._compute_dtype = torch.float64 if self._fp64 else torch.float32
         self.verbose = verbose
+        self._train_samples = config.data.train_samples
 
         seed_everything(config.experiment.seed, deterministic=config.experiment.deterministic)
 
@@ -149,8 +157,8 @@ class Trainer:
 
     def _resolve_precision(self):
         prec = self.config.trainer.precision
-        if prec == "fp32":
-            return False, torch.float32
+        if prec in ("fp32", "fp64"):
+            return False, self._compute_dtype
         if self.device.type != "cuda":
             self.log_message(
                 f"[AMP] 当前设备为 {self.device}，精度 {prec} 自动降级为 fp32。"
@@ -161,6 +169,11 @@ class Trainer:
         if prec == "bf16":
             return True, torch.bfloat16
         return False, torch.float32
+
+    def _move_batch(self, batch: Batch, non_blocking: bool) -> Batch:
+        if self._fp64:
+            return batch.to(self.device, non_blocking=non_blocking, dtype=torch.float64)
+        return batch.to(self.device, non_blocking=non_blocking)
 
     def _autocast(self):
         if not self._amp_enabled:
@@ -278,7 +291,7 @@ class Trainer:
             sq = 0.0
             for param in self.model.parameters():
                 if param.grad is not None:
-                    sq += float(param.grad.detach().float().norm(2).item() ** 2)
+                    sq += float(param.grad.detach().to(self._compute_dtype).norm(2).item() ** 2)
             grad_norm = math.sqrt(sq)
 
         if not math.isfinite(grad_norm):
@@ -342,6 +355,7 @@ class Trainer:
         train_loader = datamodule.train_dataloader()
         val_loader = datamodule.val_dataloader()
 
+        self._train_samples = getattr(datamodule, "train_samples", None) or self.config.data.train_samples
         self.steps_per_epoch = self._estimate_steps_per_epoch(train_loader, datamodule)
         self.total_steps = (
             self.steps_per_epoch * self.config.trainer.max_epochs
@@ -352,7 +366,7 @@ class Trainer:
 
     def prepare_model(self, model: BaseModule) -> None:
         """按训练计划初始化模型和优化器，供后续恢复断点。"""
-        self.model = model.to(self.device)
+        self.model = model.to(device=self.device, dtype=self._compute_dtype)
         self.optimizer, self.scheduler, self.scheduler_interval = self.model.configure_optimizers(
             self.config.optim, total_steps=self.total_steps
         )
@@ -413,6 +427,21 @@ class Trainer:
             and self._steps_since_val >= tcfg.val_interval_steps
         )
 
+    def _progress(self, loader, stage: str) -> SampleProgress:
+        cfg = self.config.trainer
+        if stage == "train":
+            label = f"Epoch {self.current_epoch + 1}/{cfg.max_epochs}"
+            estimate = self._train_samples
+        else:
+            label = "Validation" if stage == "val" else "Test"
+            estimate = self.config.data.val_samples if stage == "val" else None
+        return SampleProgress(
+            desc=label, total=sample_total(loader, estimate),
+            mininterval=cfg.progress_refresh_seconds,
+            # None 让 tqdm 自动识别非交互终端。
+            disable=None if self.verbose and cfg.enable_progress_bar else True,
+        )
+
     def _run_fit_validation(self, val_loader: DataLoader) -> None:
         self.last_val_metrics = self._run_eval(val_loader, prefix="val")
         self._dispatch("on_validation_end", self, self.model, self.last_val_metrics)
@@ -449,58 +478,61 @@ class Trainer:
         validated_at_epoch_end = False
         epoch_exhausted = False
 
-        for batch in train_loader:
-            if not isinstance(batch, Batch):
-                raise TypeError(f"DataLoader 必须产出 Batch 对象，当前: {type(batch)}")
-            batch = batch.to(self.device, non_blocking=pin_non_blocking)
+        with self._progress(train_loader, "train") as progress:
+            for batch in train_loader:
+                if not isinstance(batch, Batch):
+                    raise TypeError(f"DataLoader 必须产出 Batch 对象，当前: {type(batch)}")
+                batch = self._move_batch(batch, pin_non_blocking)
 
-            with self._autocast():
-                step_out = self.model.training_step(batch)
-                loss = step_out["loss"]
-                weight_sum = step_out["weight_sum"]
+                with self._autocast():
+                    step_out = self.model.training_step(batch)
+                    loss = step_out["loss"]
+                    weight_sum = step_out["weight_sum"]
 
-            if not torch.isfinite(loss):
-                raise FloatingPointError(
-                    f"检测到非有限训练损失 (epoch={epoch}, step={self.global_step}): {loss.item()}"
-                )
+                if not torch.isfinite(loss):
+                    raise FloatingPointError(
+                        f"检测到非有限训练损失 (epoch={epoch}, step={self.global_step}): {loss.item()}"
+                    )
 
-            # 按实际样本权重求和反传，确保跨微批/尾批的梯度累积与合并大 batch 数学等价
-            weighted_loss_sum = loss * weight_sum
-            if self.scaler.is_enabled():
-                self.scaler.scale(weighted_loss_sum).backward()
+                # 按实际样本权重求和反传，确保跨微批/尾批的梯度累积与合并大 batch 数学等价
+                weighted_loss_sum = loss * weight_sum
+                if self.scaler.is_enabled():
+                    self.scaler.scale(weighted_loss_sum).backward()
+                else:
+                    weighted_loss_sum.backward()
+
+                w_val = float(weight_sum.detach().item())
+                l_val = float(loss.detach().item())
+                bs = batch.batch_size
+
+                accum_count += 1
+                window_weight_sum += w_val
+                window_loss_weighted += l_val * w_val
+                epoch_weight_sum += w_val
+                epoch_loss_weighted += l_val * w_val
+                epoch_samples += bs
+                self.samples_seen += bs
+                self._samples_since_val += bs
+                progress.update(bs)
+                validated_at_epoch_end = False
+
+                if accum_count >= tcfg.grad_accum_steps:
+                    validation_due = self._finish_accumulation_window(
+                        window_weight_sum, window_loss_weighted
+                    )
+                    accum_count = 0
+                    window_weight_sum = 0.0
+                    window_loss_weighted = 0.0
+                    if val_loader is not None and validation_due:
+                        with progress.paused():
+                            self._run_fit_validation(val_loader)
+                        validated_at_epoch_end = True
+                        self.model.train()
+                        if self.should_stop:
+                            break
             else:
-                weighted_loss_sum.backward()
-
-            w_val = float(weight_sum.detach().item())
-            l_val = float(loss.detach().item())
-            bs = batch.batch_size
-
-            accum_count += 1
-            window_weight_sum += w_val
-            window_loss_weighted += l_val * w_val
-            epoch_weight_sum += w_val
-            epoch_loss_weighted += l_val * w_val
-            epoch_samples += bs
-            self.samples_seen += bs
-            self._samples_since_val += bs
-            validated_at_epoch_end = False
-
-            if accum_count >= tcfg.grad_accum_steps:
-                validation_due = self._finish_accumulation_window(
-                    window_weight_sum, window_loss_weighted
-                )
-                accum_count = 0
-                window_weight_sum = 0.0
-                window_loss_weighted = 0.0
-                if val_loader is not None and validation_due:
-                    self._run_fit_validation(val_loader)
-                    validated_at_epoch_end = True
-                    self.model.train()
-                    if self.should_stop:
-                        break
-        else:
-            # 只有迭代器自然耗尽才能进入完整轮次的保存流程。
-            epoch_exhausted = True
+                # 只有迭代器自然耗尽才能进入完整轮次的保存流程。
+                epoch_exhausted = True
 
         # 处理 epoch 末尾不足 grad_accum_steps 的尾批
         tail_validation_due = False
@@ -551,24 +583,26 @@ class Trainer:
         total_samples = 0
         start_time = time.perf_counter()
 
-        for batch in loader:
-            if not isinstance(batch, Batch):
-                raise TypeError(f"评估 DataLoader 必须产出 Batch 对象，当前: {type(batch)}")
-            batch = batch.to(self.device, non_blocking=pin_non_blocking)
-            with self._autocast():
-                out = self.model.validation_step(batch)
-            w_val = float(out["weight_sum"].detach().item())
-            l_val = float(out["loss"].detach().item())
-            total_loss_weighted += l_val * w_val
-            total_weight += w_val
-            total_samples += batch.batch_size
-            if batch.targets is not None and "preds" in out:
-                self.evaluator.update(
-                    targets=batch.targets,
-                    scores=out["preds"],
-                    weights=batch.weights,
-                    meta=batch.meta,
-                )
+        with self._progress(loader, prefix) as progress:
+            for batch in loader:
+                if not isinstance(batch, Batch):
+                    raise TypeError(f"评估 DataLoader 必须产出 Batch 对象，当前: {type(batch)}")
+                batch = self._move_batch(batch, pin_non_blocking)
+                with self._autocast():
+                    out = self.model.validation_step(batch)
+                w_val = float(out["weight_sum"].detach().item())
+                l_val = float(out["loss"].detach().item())
+                total_loss_weighted += l_val * w_val
+                total_weight += w_val
+                total_samples += batch.batch_size
+                if batch.targets is not None and "preds" in out:
+                    self.evaluator.update(
+                        targets=batch.targets,
+                        scores=out["preds"],
+                        weights=batch.weights,
+                        meta=batch.meta,
+                    )
+                progress.update(batch.batch_size)
 
         elapsed = max(time.perf_counter() - start_time, 1e-6)
         metrics: Dict[str, float] = {
@@ -590,7 +624,7 @@ class Trainer:
         loader = datamodule.test_dataloader() if stage == "test" else datamodule.val_dataloader()
         if loader is None:
             raise ValueError(f"DataModule 未提供 {stage}_dataloader()")
-        self.model = model.to(self.device)
+        self.model = model.to(device=self.device, dtype=self._compute_dtype)
         if checkpoint_path is not None:
             self.load_checkpoint(checkpoint_path, weights_only=True)
         return self._run_eval(loader, prefix=stage)
@@ -603,7 +637,7 @@ class Trainer:
         checkpoint_path: Optional[str] = None,
     ) -> Dict[str, Any]:
         """对无标签或带标签 DataLoader 输出连续预测分数与旁路 meta。"""
-        self.model = model.to(self.device)
+        self.model = model.to(device=self.device, dtype=self._compute_dtype)
         if checkpoint_path is not None:
             self.load_checkpoint(checkpoint_path, weights_only=True)
         self.model.eval()
@@ -614,11 +648,11 @@ class Trainer:
         for batch in loader:
             if not isinstance(batch, Batch):
                 raise TypeError(f"推理 DataLoader 必须产出 Batch 对象，当前: {type(batch)}")
-            batch = batch.to(self.device, non_blocking=pin_non_blocking)
+            batch = self._move_batch(batch, pin_non_blocking)
             with self._autocast():
                 out = self.model.predict_step(batch)
-            preds_list.append(out["preds"].detach().float().cpu())
+            preds_list.append(out["preds"].detach().to(device="cpu", dtype=self._compute_dtype))
             if batch.meta is not None:
                 meta_list.extend(batch.meta)
-        preds = torch.cat(preds_list, dim=0) if preds_list else torch.empty(0, dtype=torch.float32)
+        preds = torch.cat(preds_list, dim=0) if preds_list else torch.empty(0, dtype=self._compute_dtype)
         return {"preds": preds, "meta": meta_list}

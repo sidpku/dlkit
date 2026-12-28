@@ -25,17 +25,22 @@ from dlkit.core.hparams import HyperParameters
 from dlkit.optim.factory import build_optimizer, build_scheduler
 
 
+def _loss_precision(tensor: torch.Tensor) -> torch.Tensor:
+    """混合精度使用 FP32 累计，双精度保持 FP64。"""
+    return tensor if tensor.dtype == torch.float64 else tensor.float()
+
+
 def weighted_mean(
     per_sample_loss: torch.Tensor,
     weights: Optional[torch.Tensor] = None,
     eps: float = 1e-12,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """按样本权重归约逐样本损失，返回 (weighted_loss, weight_sum)。"""
-    loss_1d = per_sample_loss.float().reshape(-1)
+    loss_1d = _loss_precision(per_sample_loss).reshape(-1)
     if weights is None:
-        w = torch.ones_like(loss_1d, dtype=torch.float32)
+        w = torch.ones_like(loss_1d)
     else:
-        w = weights.float().reshape(-1)
+        w = weights.to(loss_1d.dtype).reshape(-1)
     weight_sum = w.sum()
     denom = weight_sum.clamp_min(eps)
     return (loss_1d * w).sum() / denom, weight_sum
@@ -91,7 +96,7 @@ class BaseModule(nn.Module, HyperParameters):
 
 
 class BinaryClassificationModule(BaseModule):
-    """二分类任务基类：logits 输出 + float32 加权 BCEWithLogitsLoss + sigmoid 概率预测。"""
+    """二分类任务基类：logits 输出 + FP32/FP64 加权 BCEWithLogitsLoss + sigmoid 概率预测。"""
 
     def __init__(self, pos_weight: Optional[float] = None) -> None:
         super().__init__()
@@ -100,16 +105,16 @@ class BinaryClassificationModule(BaseModule):
     def compute_per_sample_loss(self, outputs: torch.Tensor, batch: Batch) -> torch.Tensor:
         if batch.targets is None:
             raise ValueError("训练/验证阶段 Batch.targets 不能为空")
-        logits = outputs.float().reshape(-1)
-        targets = batch.targets.float().reshape(-1)
+        logits = _loss_precision(outputs).reshape(-1)
+        targets = batch.targets.to(logits.dtype).reshape(-1)
         pos_weight = None
         if self._pos_weight_value is not None:
             pos_weight = torch.tensor(
-                float(self._pos_weight_value), dtype=torch.float32, device=logits.device
+                float(self._pos_weight_value), dtype=logits.dtype, device=logits.device
             )
         return F.binary_cross_entropy_with_logits(
             logits, targets, pos_weight=pos_weight, reduction="none"
         )
 
     def extract_predictions(self, outputs: torch.Tensor, batch: Batch) -> torch.Tensor:
-        return torch.sigmoid(outputs.float().reshape(-1))
+        return torch.sigmoid(_loss_precision(outputs).reshape(-1))

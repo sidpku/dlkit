@@ -5,9 +5,12 @@ from __future__ import annotations
 import csv
 import json
 import math
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from tqdm import tqdm
 
 from dlkit.callbacks.base import Callback
 
@@ -31,7 +34,8 @@ class ConsoleAndFileLogger(Callback):
         ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         line = f"[{ts}] {message}"
         if self.verbose:
-            print(line, flush=True)
+            tqdm.write(line)
+            sys.stdout.flush()
         if self.log_path is not None:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             with self.log_path.open("a", encoding="utf-8") as f:

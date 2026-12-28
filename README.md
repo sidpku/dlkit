@@ -6,7 +6,7 @@ dlkit 是面向二分类建模的 PyTorch 训练框架。任务代码负责读�
 
 ## 运行第一个任务
 
-在包含 `pyproject.toml` 的仓库根目录运行。使用 Python 3.12，依赖 PyTorch、NumPy 和 PyYAML。本地开发使用 Conda 环境 `fico`。
+在包含 `pyproject.toml` 的仓库根目录运行。使用 Python 3.12，依赖 PyTorch、NumPy、PyYAML 和 tqdm（>=4.66）。本地开发使用 Conda 环境 `fico`。
 
 ```sh
 conda activate fico
@@ -15,6 +15,20 @@ python -m examples.sequence_binary.train --config examples/sequence_binary/confi
 ```
 
 示例用 CPU 训练一轮，样本在内存中生成。默认配置下，65 条训练样本分为 5 批，每 2 批更新一次，含尾批共更新 3 次。检查 `runs/sequence_binary/<运行目录>/checkpoints/` 中的 `best.pt` 和 `last.pt`。再次运行时可在命令末尾追加 `--override trainer.max_epochs=3 optim.lr=0.003`。
+
+## 双精度
+
+使用 `--override trainer.precision=fp64` 在 CPU 或 CUDA 上启用双精度。Trainer 在构建优化器前转换模型，迁移批次时只转换浮点张量。AMP 和梯度缩放关闭。预测返回 CPU float64。显式选择 MPS 时会报错，自动设备选择若仅有 MPS 则使用 CPU。
+
+自定义 Batch 覆盖 `to()` 时需接收并透传 `dtype`。自定义模型和损失中避免强制调用 `.float()`。数据在读入阶段已经舍入的精度无法恢复。
+
+## 训练和验证进度
+
+交互式终端默认显示 tqdm 进度条，按实际处理的样本数更新。默认设置为 `trainer.enable_progress_bar=true` 和 `trainer.progress_refresh_seconds=1.0`，YAML 可省略两项。刷新间隔是两次常规刷新之间的最短秒数。设置 `verbose=False`、关闭进度条或将标准错误重定向到文件时，不绘制进度条。
+
+进度条优先使用采样器长度。无长度的流式加载器可用 `data.train_samples` 和 `data.val_samples` 提供每轮训练和每次验证的样本数。未提供总数时只显示已处理样本、用时和速度。验证样本数只影响显示，训练样本数也参与原有的调度步数估算。ETA 只估算当前阶段剩余时间，轮中验证期间暂停训练进度计时。
+
+`trainer.log_every_n_steps` 仍按成功的优化器更新次数控制 loss、学习率和梯度范数日志。梯度累积或 AMP 跳过更新时样本进度继续推进。动态进度条不会写入 `train.log`。
 
 ## 在自己的项目中使用
 
