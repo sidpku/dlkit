@@ -2,6 +2,7 @@
 
 import io
 import json
+import random
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -208,12 +209,88 @@ class TrainingPlanTest(unittest.TestCase):
             with self.subTest(steps=steps, samples=samples, epochs=epochs):
                 trainer = self.trainer(grad_accum_steps=2, val_interval_steps=steps,
                                        val_interval_samples=samples, val_interval_epochs=epochs)
+                trainer.config.data.train_eval_samples = 5
                 trainer.fit(Model(), Data(range(10)))
                 rows = trainer.run.metrics_jsonl_path.read_text(encoding="utf-8").splitlines()
                 validations = [r for r in map(json.loads, rows) if r["event"] == "val"]
                 self.assertEqual([(r["step"], r["samples_seen"]) for r in validations],
                                  [(2, 10), (4, 20)])
+                self.assertEqual([r["train_eval/samples"] for r in validations], [5, 5])
+                self.assertEqual([r["val/samples"] for r in validations], [4, 4])
                 self.assertTrue(trainer.checkpoint_cb.best_path.exists())
+
+    def test_fixed_train_eval_preserves_training_and_validation(self):
+        class TraceModel(Model):
+            def __init__(self):
+                super().__init__()
+                self.evaluated = []
+
+            def forward(self, inputs):
+                if self.training:
+                    inputs = torch.nn.functional.dropout(inputs, p=0.4)
+                else:
+                    assert not torch.is_grad_enabled()
+                    self.evaluated.extend(inputs.tolist())
+                return super().forward(inputs)
+
+        enabled = self.trainer(val_interval_steps=2)
+        disabled = self.trainer(val_interval_steps=2, train_eval_enabled=False)
+        results = []
+        for trainer in (enabled, disabled):
+            torch.manual_seed(33)
+            data = Data(range(12))
+            data.loader = DataLoader(range(12), batch_size=4, shuffle=True, collate_fn=collate)
+            trainer.config.data.train_eval_samples = 7
+            with patch.object(data, "train_eval_dataloader", wraps=data.train_eval_dataloader) as build:
+                metrics = trainer.fit(TraceModel(), data)
+                self.assertEqual(build.call_count, int(trainer is enabled))
+            self.assertTrue(all(k.startswith("val/") for k in metrics))
+            self.assertEqual((trainer.global_step, trainer.samples_seen), (6, 24))
+            results.append((trainer.model.scale.item(), metrics["val/loss"], torch.get_rng_state()))
+        expected = random.Random(enabled.config.experiment.seed).sample(range(12), 7)
+        self.assertEqual(enabled.model.evaluated, (expected + list(range(4))) * 4)
+        self.assertEqual(disabled.model.evaluated, list(range(4)) * 4)
+        self.assertEqual(results[0][:2], results[1][:2])
+        self.assertTrue(torch.equal(results[0][2], results[1][2]))
+        self.assertFalse(disabled.last_train_eval_metrics)
+        self.assertEqual(enabled.checkpoint_cb.best_score, disabled.checkpoint_cb.best_score)
+
+    def test_train_eval_never_falls_back_to_full_training_set(self):
+        cfg = FrameworkConfig()
+        self.assertTrue(cfg.trainer.train_eval_enabled)
+        self.assertEqual(cfg.data.train_eval_samples, 50_000)
+        for n in (8, 9, 10):
+            trainer = self.trainer(max_epochs=1, val_interval_steps=None)
+            trainer.config.data.train_eval_samples = 9
+            trainer.fit(Model(), Data(range(n)))
+            self.assertEqual(bool(trainer.last_train_eval_metrics), n > 9)
+        for section, key, value in [("data", "train_eval_samples", 0), ("data", "train_eval_samples", True),
+                                    ("trainer", "train_eval_enabled", 1)]:
+            with self.assertRaisesRegex(ValueError, key):
+                FrameworkConfig.from_dict({section: {key: value}})
+
+    def test_invalid_custom_train_eval_size(self):
+        for n in (4, 6):
+            trainer = self.trainer(max_epochs=1)
+            trainer.config.data.train_eval_samples = 5
+            data = Data(range(12))
+            data.train_eval_dataloader = lambda *args, **kwargs: Data(range(n)).train_dataloader()
+            with self.assertRaisesRegex(ValueError, "train_eval"):
+                trainer.fit(Model(), data)
+
+    def test_train_eval_does_not_advance_early_stopping(self):
+        cfg = self.trainer(max_epochs=5, val_interval_steps=None).config
+        cfg.data.train_eval_samples = 7
+        cfg.early_stopping.enabled = True
+        cfg.early_stopping.patience = 1
+        trainer = Trainer(cfg, verbose=False)
+        trainer.fit(Model(), Data(range(12)))
+        # 验证集排序保持不变，首次验证选模，第二次触发早停。
+        self.assertEqual(trainer.current_epoch, 1)
+        self.assertEqual(trainer.early_stopping_cb.bad_count, 1)
+        self.assertEqual(trainer.checkpoint_cb.best_score, trainer.last_val_metrics["val/auc"])
+        self.assertNotEqual(trainer.last_train_eval_metrics["train_eval/auc"], trainer.last_val_metrics["val/auc"])
+        self.assertIsNone(trainer._train_eval_loader)
 
     def test_validation_interval_carries_across_resume(self):
         options = dict(grad_accum_steps=2, val_interval_steps=3, val_interval_epochs=None)
