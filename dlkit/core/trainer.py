@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import math
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -98,10 +99,11 @@ class Trainer:
         self.run.save_env_info(self.device)
 
         self.console_logger = ConsoleAndFileLogger(log_path=self.run.log_path, verbose=verbose)
+        self.tensorboard_logger = TensorBoardLogger(self.run.tb_dir, enabled=config.trainer.enable_tensorboard)
         self.callbacks: List[Callback] = [
             self.console_logger,
             JsonlCsvLogger(self.run.metrics_jsonl_path, self.run.metrics_csv_path),
-            TensorBoardLogger(self.run.tb_dir, enabled=config.trainer.enable_tensorboard),
+            self.tensorboard_logger,
         ]
         self.checkpoint_cb: Optional[ModelCheckpoint] = None
         if config.checkpoint.enabled:
@@ -152,6 +154,9 @@ class Trainer:
         self._steps_since_val = 0
         self.should_stop: bool = False
         self.last_val_metrics: Dict[str, float] = {}
+        self.last_train_eval_metrics: Dict[str, float] = {}
+        self._train_eval_factory = None
+        self._train_eval_loader = None
 
         self._amp_enabled, self._amp_dtype = self._resolve_precision()
 
@@ -354,6 +359,14 @@ class Trainer:
         datamodule.setup("fit")
         train_loader = datamodule.train_dataloader()
         val_loader = datamodule.val_dataloader()
+        self._train_eval_loader = self._train_eval_factory = None
+        self.last_train_eval_metrics = {}
+        if self.config.trainer.train_eval_enabled and val_loader is not None:
+            # 流式任务可使用第一轮读取期间生成的索引，避免在训练前额外扫描。
+            self._train_eval_factory = partial(
+                datamodule.train_eval_dataloader, train_loader,
+                sample_size=self.config.data.train_eval_samples, seed=self.config.experiment.seed,
+            )
 
         self._train_samples = getattr(datamodule, "train_samples", None) or self.config.data.train_samples
         self.steps_per_epoch = self._estimate_steps_per_epoch(train_loader, datamodule)
@@ -389,10 +402,14 @@ class Trainer:
             f"device={self.device} | precision={self.config.trainer.precision}"
         )
 
-        for epoch in range(start_epoch, self.config.trainer.max_epochs):
-            if self.should_stop:
-                break
-            self.fit_epoch(epoch, train_loader, val_loader)
+        try:
+            for epoch in range(start_epoch, self.config.trainer.max_epochs):
+                if self.should_stop:
+                    break
+                self.fit_epoch(epoch, train_loader, val_loader)
+        finally:
+            # 训练退出后释放常驻评估 worker 和未触发的工厂持有的训练加载器。
+            self._train_eval_loader = self._train_eval_factory = None
 
         self._dispatch("on_fit_end", self, self.model)
         return dict(self.last_val_metrics)
@@ -432,6 +449,8 @@ class Trainer:
         if stage == "train":
             label = f"Epoch {self.current_epoch + 1}/{cfg.max_epochs}"
             estimate = self._train_samples
+        elif stage == "train_eval":
+            label, estimate = "Train Eval", self.config.data.train_eval_samples
         else:
             label = "Validation" if stage == "val" else "Test"
             estimate = self.config.data.val_samples if stage == "val" else None
@@ -442,9 +461,33 @@ class Trainer:
             disable=None if self.verbose and cfg.enable_progress_bar else True,
         )
 
+    def _run_train_eval(self) -> Dict[str, float]:
+        if self._train_eval_factory is None and self._train_eval_loader is None:
+            return {}
+        # 额外创建迭代器或执行用户代码不能改变后续洗牌和 dropout 的随机序列。
+        state = get_rng_state()
+        try:
+            if self._train_eval_factory is not None:
+                self._train_eval_loader = self._train_eval_factory()
+                self._train_eval_factory = None
+                size = self.config.data.train_eval_samples
+                if self._train_eval_loader is None:
+                    self.log_message(
+                        f"[Train Eval] 跳过：需要多于 {size} 条训练样本且支持固定子集抽样，"
+                        "流式或自定义采样任务请实现 train_eval_dataloader。"
+                    )
+                    return {}
+                self.log_message(f"[Train Eval] 固定子集 samples={size} seed={self.config.experiment.seed}")
+            return self._run_eval(self._train_eval_loader, prefix="train_eval")
+        finally:
+            set_rng_state(state)
+
     def _run_fit_validation(self, val_loader: DataLoader) -> None:
+        self.last_train_eval_metrics = self._run_train_eval()
         self.last_val_metrics = self._run_eval(val_loader, prefix="val")
-        self._dispatch("on_validation_end", self, self.model, self.last_val_metrics)
+        # 一次验证只触发一次日志、选模和早停；fit 的返回值仍只包含验证集指标。
+        metrics = {**self.last_train_eval_metrics, **self.last_val_metrics}
+        self._dispatch("on_validation_end", self, self.model, metrics)
         self._samples_since_val = 0
         self._steps_since_val = 0
 
@@ -581,12 +624,15 @@ class Trainer:
         total_loss_weighted = 0.0
         total_weight = 0.0
         total_samples = 0
+        expected = self.config.data.train_eval_samples if prefix == "train_eval" else None
         start_time = time.perf_counter()
 
         with self._progress(loader, prefix) as progress:
             for batch in loader:
                 if not isinstance(batch, Batch):
                     raise TypeError(f"评估 DataLoader 必须产出 Batch 对象，当前: {type(batch)}")
+                if expected is not None and total_samples + batch.batch_size > expected:
+                    raise ValueError(f"train_eval 超过固定抽样条数 {expected}，请检查 train_eval_dataloader")
                 batch = self._move_batch(batch, pin_non_blocking)
                 with self._autocast():
                     out = self.model.validation_step(batch)
@@ -604,8 +650,11 @@ class Trainer:
                     )
                 progress.update(batch.batch_size)
 
+        if expected is not None and total_samples != expected:
+            raise ValueError(f"train_eval 应有 {expected} 条，实际读取 {total_samples} 条")
         elapsed = max(time.perf_counter() - start_time, 1e-6)
         metrics: Dict[str, float] = {
+            f"{prefix}/samples": total_samples,
             f"{prefix}/loss": total_loss_weighted / max(total_weight, 1e-12),
             f"{prefix}/samples_per_sec": total_samples / elapsed,
         }

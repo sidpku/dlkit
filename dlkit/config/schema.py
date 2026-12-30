@@ -27,8 +27,11 @@ class DataConfig:
     prefetch_factor: int = 2
     persistent_workers: bool = True
     val_samples: Optional[int] = None  # 仅用于流式验证进度估算
+    train_eval_samples: int = 50_000  # 固定训练子集的实际抽样条数
 
     def __post_init__(self) -> None:
+        if type(self.train_eval_samples) is not int or self.train_eval_samples < 1:
+            raise ValueError("data.train_eval_samples 必须为正整数")
         if type(self.prefetch_factor) is not int or self.prefetch_factor < 1:
             raise ValueError("data.prefetch_factor 必须为正整数")
         if not isinstance(self.persistent_workers, bool):
@@ -115,8 +118,11 @@ class TrainerConfig:
     resume_from: Optional[str] = None
     enable_progress_bar: bool = True
     progress_refresh_seconds: float = 1.0
+    train_eval_enabled: bool = True
 
     def __post_init__(self) -> None:
+        if not isinstance(self.train_eval_enabled, bool):
+            raise ValueError("trainer.train_eval_enabled 必须为布尔值")
         if not isinstance(self.enable_progress_bar, bool):
             raise ValueError("trainer.enable_progress_bar 必须为布尔值")
         seconds = self.progress_refresh_seconds

@@ -6,6 +6,7 @@ import csv
 import json
 import math
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -48,8 +49,10 @@ class ConsoleAndFileLogger(Callback):
     def on_validation_end(self, trainer: Any, model: Any, metrics: Dict[str, float]) -> None:
         # 仅在终端打印核心指标，分组指标完整保存在 jsonl/csv
         core = {k: v for k, v in metrics.items() if "/group/" not in k}
-        summary = " | ".join(f"{k}={_format_value(v)}" for k, v in core.items())
-        self.emit(f"[Val]   epoch={trainer.current_epoch} step={trainer.global_step} | {summary}")
+        for name, prefix in (("Train Eval", "train_eval/"), ("Val", "val/")):
+            summary = " | ".join(f"{k}={_format_value(v)}" for k, v in core.items() if k.startswith(prefix))
+            if summary:
+                self.emit(f"[{name}] epoch={trainer.current_epoch} step={trainer.global_step} | {summary}")
 
 
 class JsonlCsvLogger(Callback):
@@ -104,9 +107,14 @@ class TensorBoardLogger(Callback):
         self.enabled = enabled
         self._writer = None
         self._warned = False
+        self._lock = threading.Lock()
 
     def on_fit_start(self, trainer: Any, model: Any) -> None:
-        if not self.enabled:
+        self.start(trainer)
+
+    def start(self, trainer: Any) -> None:
+        """主线程可在 fit 前启动，供后台采样与训练共享同一事件文件。"""
+        if not self.enabled or self._writer is not None or self._warned:
             return
         try:
             from torch.utils.tensorboard import SummaryWriter
@@ -114,27 +122,36 @@ class TensorBoardLogger(Callback):
             self.log_dir.mkdir(parents=True, exist_ok=True)
             self._writer = SummaryWriter(log_dir=str(self.log_dir))
         except Exception as exc:
-            if not self._warned:
-                self._warned = True
-                trainer.log_message(
-                    f"[TensorBoard] 未启用（{type(exc).__name__}: {exc}），仅记录终端与 JSONL/CSV 日志。"
-                )
+            self._warned = True
+            trainer.log_message(
+                f"[TensorBoard] 未启用（{type(exc).__name__}: {exc}），仅记录终端与 JSONL/CSV 日志。"
+            )
 
-    def _log_scalars(self, step: int, data: Dict[str, float]) -> None:
-        if self._writer is None:
-            return
-        for k, v in data.items():
-            if isinstance(v, (int, float)) and not math.isnan(float(v)):
-                self._writer.add_scalar(k, float(v), global_step=step)
+    def log_scalars(self, step: int, data: Dict[str, float], *, flush: bool = False) -> None:
+        with self._lock:
+            if self._writer is None:
+                return
+            for k, v in data.items():
+                if isinstance(v, (int, float)) and not math.isnan(float(v)):
+                    self._writer.add_scalar(k, float(v), global_step=step)
+            if flush:
+                self._writer.flush()
 
     def on_train_step_end(self, trainer: Any, model: Any, logs: Dict[str, float]) -> None:
-        self._log_scalars(trainer.global_step, logs)
+        self.log_scalars(trainer.global_step, logs)
 
     def on_validation_end(self, trainer: Any, model: Any, metrics: Dict[str, float]) -> None:
-        self._log_scalars(trainer.global_step, metrics)
+        self.log_scalars(trainer.global_step, metrics, flush=True)
+
+    def on_train_epoch_end(self, trainer: Any, model: Any, epoch: int, metrics: Dict[str, float]) -> None:
+        # 学习率已在 step 日志记录，避免同一步重复写入。
+        self.log_scalars(trainer.global_step, {k: v for k, v in metrics.items() if k != "train/lr"})
 
     def on_fit_end(self, trainer: Any, model: Any) -> None:
-        if self._writer is not None:
-            self._writer.flush()
-            self._writer.close()
-            self._writer = None
+        self.close()
+
+    def close(self) -> None:
+        with self._lock:
+            if self._writer is not None:
+                self._writer.close()
+                self._writer = None

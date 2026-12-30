@@ -30,6 +30,14 @@ python -m examples.sequence_binary.train --config examples/sequence_binary/confi
 
 `trainer.log_every_n_steps` 仍按成功的优化器更新次数控制 loss、学习率和梯度范数日志。梯度累积或 AMP 跳过更新时样本进度继续推进。动态进度条不会写入 `train.log`。
 
+## 固定训练子集评估
+
+`trainer.train_eval_enabled` 默认开启。每次训练触发验证时，先用当前模型在固定训练子集上推理，再评估验证集。两者共用 `val_interval_epochs`、`val_interval_steps`、`val_interval_samples` 和相同的评估配置。独立调用 `validate()` 或 `predict()` 不触发训练子集评估。
+
+- `data.train_eval_samples` 默认为 50000。对普通可索引数据集，框架按 `experiment.seed` 从训练集中无放回抽取固定索引，保留尾批。训练集条数小于或等于抽样数时会提示并跳过。可用 `--override trainer.train_eval_enabled=false` 关闭。
+- 流式数据、特殊采样器或随机增强任务可重写 `train_eval_dataloader(self, train_loader, *, sample_size, seed)`，返回一个能重复迭代、恰好包含指定条数的独立加载器。应使用固定样本和验证时的预处理。返回 `None` 表示跳过。框架在首次验证前调用一次，检查每次评估的实际条数。
+- `train/epoch_loss` 汇总一轮中不同更新步的训练损失。用 `train_eval/loss`、`train_eval/auc` 等对比同一步的 `val/*`。两组指标写入同一条验证记录和 TensorBoard（启用时），验证回调只执行一次。默认按 `val/auc` 选模和早停。`fit()` 仍返回验证集指标，最近一次训练子集结果见 `trainer.last_train_eval_metrics`。
+
 ## 在自己的项目中使用
 
 开发时使用上面的可编辑安装，修改源码后在新进程中生效。需要普通安装时，在仓库根目录执行 `python -m pip install .`。启用 TensorBoard 日志时可安装 `python -m pip install ".[tensorboard]"`。

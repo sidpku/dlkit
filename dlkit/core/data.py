@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import random
 from typing import Optional
 
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, IterableDataset, RandomSampler, SequentialSampler, Subset
 
 from dlkit.core.hparams import HyperParameters
 
@@ -29,6 +30,26 @@ class BaseDataModule(HyperParameters):
 
     def val_dataloader(self) -> Optional[DataLoader]:
         return self.get_dataloader(train=False)
+
+    def train_eval_dataloader(
+        self, train_loader: DataLoader, *, sample_size: int, seed: int
+    ) -> Optional[DataLoader]:
+        """首次验证时调用一次。流式数据、自定义采样或随机增强应重写此方法。"""
+        if not isinstance(train_loader, DataLoader) or train_loader.batch_size is None:
+            return None
+        dataset, sampler = train_loader.dataset, train_loader.sampler
+        if isinstance(dataset, IterableDataset) or type(sampler) not in (SequentialSampler, RandomSampler):
+            return None
+        if isinstance(sampler, RandomSampler) and (sampler.replacement or len(sampler) != len(dataset)):
+            return None
+        if len(dataset) <= sample_size:
+            return None  # 不退回全量评估
+        indices = random.Random(seed).sample(range(len(dataset)), sample_size)
+        return DataLoader(
+            Subset(dataset, indices), batch_size=train_loader.batch_size,
+            collate_fn=train_loader.collate_fn, pin_memory=train_loader.pin_memory,
+            num_workers=train_loader.num_workers, worker_init_fn=train_loader.worker_init_fn,
+        )
 
     def test_dataloader(self) -> Optional[DataLoader]:
         return None
